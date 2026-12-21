@@ -1,0 +1,52 @@
+# Builds the app for Mac (Apple Silicon) and Windows and attaches them to a GitHub Release.
+# Runs on every push to main (and on the Actions tab's "Run workflow"), and keeps one release called "latest"
+# up to date with the newest Mac and Windows downloads.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-14
+            platform: darwin
+            arch: arm64
+            asset: Desktop-Cookie-Cutter-Mac-Apple-Silicon.zip
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            asset: Desktop-Cookie-Cutter-Windows.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: npm ci
+      - run: npm test
+      - name: Package
+        shell: bash
+        run: |
+          npx --yes @electron/packager . "Desktop Cookie Cutter" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} \
+            --out=dist --overwrite --icon=icon.icns --ignore="^/(dist|\.github|lab-.*\.html|.*\.zip)$"
+      - name: Sign (Mac, ad hoc) and zip
+        if: matrix.platform == 'darwin'
+        run: |
+          codesign --force --deep --sign - "dist/Desktop Cookie Cutter-darwin-arm64/Desktop Cookie Cutter.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Desktop Cookie Cutter-darwin-arm64/Desktop Cookie Cutter.app" "${{ matrix.asset }}"
+      - name: Zip (Windows)
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: Compress-Archive -Path "dist/Desktop Cookie Cutter-win32-x64/*" -DestinationPath "${{ matrix.asset }}"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Desktop Cookie Cutter (latest)
+          files: ${{ matrix.asset }}
+          make_latest: true
