@@ -1,5 +1,7 @@
-Desktop Cookie Cutter 2.2.4
+Desktop Cookie Cutter 2.2.5
 
+- Settings > Updates now shows which version is running and whether it is the installed app or a downloaded update.
+- If a library picture cannot tilt, the reason is shown instead of failing silently.
 - Folder tiles are now centred above their names.
 - The tilt animation on library pictures now turns the cutter itself about its middle, instead of moving the camera.
 - Screen recording: if macOS shows the switch as on but the app still cannot capture (this happens after reinstalling), press "Reset permission" in the top bar.

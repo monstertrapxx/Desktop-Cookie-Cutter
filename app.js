@@ -38,7 +38,7 @@ function commit(change) {
   } catch (e) { restore(before); status(e.message || 'That could not be saved', true); return {ok: false} }
 }
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, query = '', appVersion = ''
+let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, query = '', appVersion = '', appSource = '', lastUpdate = null
 const thumbs = new Map()
 
 const items = () => [...collection, ...lib.custom]
@@ -57,7 +57,7 @@ function tiltCard(card) {
   card._timer = setInterval(() => {
     if (card._k === card._target) { clearInterval(card._timer); card._timer = 0; return }
     card._k += Math.sign(card._target - card._k)
-    card._img.src = frame(card._item, card._k)
+    try { card._img.src = frame(card._item, card._k) } catch (e) { clearInterval(card._timer); card._timer = 0; status('Preview could not tilt: ' + (e.message || e), true) }
   }, 28)
 }
 // Pictures of the cutters are drawn only when their card is about to be seen, so a big library opens at once.
@@ -618,7 +618,8 @@ const updateLabel = u => ({
   installing: 'Installing…', ready: 'Installed. Restarting…', error: u.error || 'Could not check'
 }[u.status] || u.status)
 function showUpdate(u) {
-  $('updateStatus').textContent = updateLabel(u) + (u.status === 'available' && u.error ? ' · ' + u.error : '')
+  lastUpdate = u
+  $('updateStatus').textContent = (appVersion ? appVersion + (appSource ? ' (' + appSource + ')' : '') + ' · ' : '') + updateLabel(u) + (u.status === 'available' && u.error ? ' · ' + u.error : '')
   const busy = ['checking', 'downloading', 'installing', 'ready'].includes(u.status)
   $('checkUpdate').disabled = busy; $('applyUpdate').hidden = u.status !== 'available'
   $('updateNotes').hidden = !(u.status === 'available' && u.notes); $('updateNotes').textContent = u.notes || ''
@@ -642,7 +643,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'F2' && view === 'cutters' && $('designer').hidden) { const c = lib.custom.find(x => x.id === selectedId); if (c) renameCutter(c.id); return }
   if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide')
 })
-api.invoke('about').then(a => { appVersion = a?.version || '' }).catch(() => {})
+api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = a?.source || ''; if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
 
 api.listen((type, data) => {
   if (type === 'adjust') { putSize(data.size); angle = data.angle; adjust(false) }
