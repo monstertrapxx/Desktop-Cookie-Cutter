@@ -12,7 +12,7 @@ Use the brush to add or erase parts of the outline, then **Add cutter**. Custom 
 ## Folders, renaming and sharing
 Hover one of your own cutters and press the pencil to rename it (or right-click it, or press F2). Press **+ New folder** and drag cutters onto the folder;
 open a folder to put its cutters in order, and drag one onto **Back** to take it out. Right-click a cutter or folder and choose **Share as a .cutter file**
-to save it (**Share all** saves everything). Anyone can add a `.cutter` file with **Open .cutter** or by dropping it on the window; importing the same file twice never makes copies.
+to save it (**Export** (the selected cutter or the open folder; right-click empty space for everything) saves everything). Anyone can add a `.cutter` file with **Import** or by dropping it on the window; importing the same file twice never makes copies.
 A `.cutter` file is plain text (JSON): see `cutterfile.js`.
 
 ## Running from source

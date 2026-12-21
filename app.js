@@ -234,7 +234,7 @@ function renderGallery() {
   $('folderBar').hidden = !open
   $('categories').hidden = Boolean(open)
   $('newFolderButton').hidden = Boolean(open)
-  $('folderRename').hidden = !open || Boolean(open.builtin); $('folderShare').hidden = !open || Boolean(open.builtin)
+  $('folderRename').hidden = !open || Boolean(open.builtin)
   if (open) $('folderTitle').textContent = open.name
   const viewport = $('galleryViewport'), keep = viewport.scrollLeft, track = $('galleryTrack')
   track.replaceChildren()
@@ -276,7 +276,7 @@ function cutterMenu(item, x, y) {
   const here = org.folderOf(lib, item.id)
   const entries = [
     {label: 'Rename', run: () => renameCutter(item.id)},
-    {label: 'Share as a .cutter file…', run: () => share(item.name, [item], [])},
+    {label: 'Export as a .cutter file…', run: () => share(item.name, [item], [])},
     '-'
   ]
   for (const f of lib.folders) if (f !== here) entries.push({label: 'Move to “' + f.name + '”', run: () => arrange(() => org.place(lib, item.id, {folder: f.id}))})
@@ -289,7 +289,7 @@ function folderMenu(folder, x, y) {
   openMenu(x, y, [
     {label: 'Open', run: () => openFolder(folder.id)},
     {label: 'Rename', run: () => renameFolder(folder.id)},
-    {label: 'Share this pack as a .cutter file…', run: () => shareFolder(folder)},
+    {label: 'Export folder as a .cutter file…', run: () => shareFolder(folder)},
     '-',
     {label: 'Delete folder', danger: true, run: () => removeFolderAsk(folder)}
   ])
@@ -303,7 +303,7 @@ function removeFolderAsk(folder) {
 
 // --- sharing .cutter files ----------------------------------------------------------------------------------
 async function share(name, cutters, folders) {
-  if (!cutters.length && !folders.some(f => f.cutters.length)) { status('Nothing to share yet', true); return }
+  if (!cutters.length && !folders.some(f => f.cutters.length)) { status('Nothing to export', true); return }
   try {
     const text = files.stringify(files.build({name, cutters, folders, app: appVersion}))
     const r = await api.invoke('cutter:save', {name, text})
@@ -582,14 +582,31 @@ $('rotateRight').onclick = () => turn(15)
 $('captureButton').onclick = () => api.send('capture')
 $('importButton').onclick = () => $('importFile').click()
 $('openCutterFile').onclick = openCutterFiles
-$('shareAll').onclick = shareAll
+// Export: the open folder, or else the selected cutter (only your own cutters and folders can be exported, not the Stock ones)
+function exportSelected() {
+  const folder = openFolderId && lib.folders.find(f => f.id === openFolderId)
+  if (folder) { shareFolder(folder); return }
+  const cutter = lib.custom.find(c => c.id === selectedId)
+  if (cutter) { share(cutter.name, [cutter], []); return }
+  status('Select one of your own cutters, or open a folder, to export it', true)
+}
+$('exportButton').onclick = exportSelected
+// right-click on empty space in the gallery
+$('galleryViewport').addEventListener('contextmenu', e => {
+  if (e.target.closest('.shape-card')) return
+  e.preventDefault()
+  openMenu(e.clientX, e.clientY, [
+    {label: 'New folder', run: () => newFolder()},
+    {label: 'Import…', run: openCutterFiles},
+    {label: 'Export all my cutters…', run: shareAll},
+  ])
+})
 $('folderBack').onclick = closeFolder
 $('newFolderButton').onclick = () => newFolder()
 $('search').addEventListener('input', e => { query = e.target.value; renderGallery(); $('galleryViewport').scrollLeft = 0 })
 $('search').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { query = ''; e.target.value = ''; renderGallery(); e.target.blur() } })
 dropTarget($('folderBack'), d => d.type === 'cutter', d => arrange(() => org.place(lib, d.id, {folder: null})))
 $('folderRename').onclick = () => renameFolder(openFolderId)
-$('folderShare').onclick = () => { const f = lib.folders.find(x => x.id === openFolderId); if (f) shareFolder(f) }
 $('importFile').onchange = e => { startDesigner(e.target.files[0]); e.target.value = '' }
 designer.init()
 for (const t of ['dragenter', 'dragover']) window.addEventListener(t, e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); $('window').classList.add('drop-target') } })

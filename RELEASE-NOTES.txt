@@ -1,5 +1,6 @@
-Desktop Cookie Cutter 2.2.5
+Desktop Cookie Cutter 2.2.6
 
+- Import and Export buttons: Import adds cutters or folders from a .cutter file; Export saves the selected cutter, or the open folder, as a .cutter file. Right-click empty space in the library to export everything.
 - Settings > Updates now shows which version is running and whether it is the installed app or a downloaded update.
 - If a library picture cannot tilt, the reason is shown instead of failing silently.
 - Folder tiles are now centred above their names.
