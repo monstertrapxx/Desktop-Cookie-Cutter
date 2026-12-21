@@ -79,7 +79,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
   white-space: nowrap;
 }
 .brand-mark { display: grid; width: 20px; height: 32px; flex: none; place-items: center; color: var(--text); }
-.brand-mark svg { width: 20px; height: 22px; }
+.brand-mark svg { width: 20px; height: 26px; }
 .tabs { display: inline-flex; height: 30px; flex: none; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r); }
 .tab {
   height: 28px;
@@ -424,3 +424,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 :root[data-theme="light"] .model-slot img { filter: drop-shadow(0 3px 3px rgba(0,0,0,.45)) drop-shadow(0 0 1px rgba(0,0,0,.6)); }
 :root[data-theme="light"] .folder-grid img { filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)) drop-shadow(0 0 .5px rgba(0,0,0,.6)); }
 .setting-row small#saveDirPath { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* settings: every row on one line, so the whole page fits the window without scrolling */
+.settings-view { padding: 8px 18px 10px; }
+.settings-view .section-heading { min-height: 28px; margin-bottom: 0; }
+.setting-row { min-height: 38px; gap: 16px; padding: 3px 2px; }
+.setting-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-row small { display: inline; margin: 0 0 0 10px; }
+.setting-row small#saveDirPath { display: inline-block; max-width: 330px; vertical-align: bottom; }
+.setting-row .text-button { padding: 5px 10px; }
+.setting-row .toggle { flex: none; }

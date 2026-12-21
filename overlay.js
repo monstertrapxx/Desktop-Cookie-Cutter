@@ -16,6 +16,14 @@ function position() {
   origin = {x: x + screenX, y: y + screenY}
   for (const id of ['stage', 'cutter']) document.getElementById(id).style.transform = `translate(${x}px, ${y}px)`
 }
+// The window can report its position a moment after it was moved or shown (the first time most of all). Watch it, and slide the canvases
+// again the moment it changes, so the cutter never sits off centre while the window settles.
+let seenAt = [screenX, screenY]
+const watchWindow = () => {
+  if (screenX !== seenAt[0] || screenY !== seenAt[1]) { seenAt = [screenX, screenY]; position() }
+  requestAnimationFrame(watchWindow)
+}
+requestAnimationFrame(watchWindow)
 function layout(width = innerWidth) {
   for (const id of ['stage', 'cutter']) { const c = document.getElementById(id); c.style.width = c.style.height = width + 'px' }
   position()
@@ -42,6 +50,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // The press starts the instant the cutter is double-clicked, while the screen is still being grabbed behind it.
 function pressIn() {
+  position()
   held = true; pressing = true; pressStart = performance.now()
   const tick = now => {
     if (!pressing) return

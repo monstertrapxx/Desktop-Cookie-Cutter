@@ -1,8 +1,8 @@
-Desktop Cookie Cutter 2.2.0
+Desktop Cookie Cutter 2.2.1
 
-- Rename your own cutters (hover a cutter and press the pencil, right-click it, or press F2).
-- Folders: press + New folder, then drag cutters onto it. Open a folder to arrange what is inside; drag a cutter onto Back to take it out.
-- Share cutters: right-click a cutter or folder > Share as a .cutter file. Friends add it with Open .cutter or by dropping the file on the window. Share all saves everything at once.
-- Choose where captures are saved (Settings > Save captures to).
-- Smoother metal on pointed corners, and a cleaner edge on the hole a cut leaves behind.
-- Light mode: every cutter now has a shadow behind it. Settings page scrolls. Removed the dot on the on-screen cutter's name and two settings that were not needed.
+- New gingerbread man logo everywhere: app icon, menu bar icon and the header.
+- Settings now fits the window without scrolling.
+- Fix: the cutter no longer jumps off-centre on the very first stamp.
+- Fix: the cutter no longer blinks out when you press Capture (macOS 14 and Windows).
+- Update checks are rate limited, so repeated clicks can no longer get you blocked by GitHub.
+- Smoother metal on pointed corners and a cleaner hole left behind.

@@ -172,6 +172,21 @@ export function createView(canvas, {preserve = false} = {}) {
     renderer.render(scene, camera)
   }
 
+  // Compile every shader the cut will need now, while nothing is moving, so the first cut does not stall in the middle of the press.
+  let warmed = false
+  function warm() {
+    if (warmed || !current) return
+    warmed = true
+    const tiny = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+    tiny.colorSpace = T.SRGBColorSpace; tiny.needsUpdate = true
+    const dummy = new T.Mesh(new T.PlaneGeometry(1, 1), pieceMaterial), was = pieceMaterial.map, wasVisible = pieceGroup.visible
+    pieceMaterial.map = tiny; pieceMaterial.needsUpdate = true
+    pieceGroup.add(dummy); pieceGroup.visible = true
+    try { renderer.compile(scene, camera) } catch {}
+    pieceGroup.remove(dummy); dummy.geometry.dispose(); tiny.dispose()
+    pieceMaterial.map = was; pieceMaterial.needsUpdate = true; pieceGroup.visible = wasVisible
+  }
+
   function setShape(points) {
     if (current) scene.remove(current)
     if (!meshes.has(points)) {
@@ -181,6 +196,7 @@ export function createView(canvas, {preserve = false} = {}) {
     }
     current = meshes.get(points)
     scene.add(current)
+    if (!preserve) warm()
   }
 
   return {setShape, setPiece, clearPiece, draw, project, canvas: renderer.domElement, renderer}

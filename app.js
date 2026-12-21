@@ -611,7 +611,7 @@ api.listen((type, data) => {
   if (type === 'permission-needed') { permissionStep = 'idle'; permission = 'denied'; renderBanner(); status('Allow screen capture first (bar at the top)', true) }
 })
 
-if (api.platform !== 'darwin') { $('macPermissionHelp').hidden = true; $('openPermissionSettings').textContent = 'Open privacy settings' }
+if (api.platform !== 'darwin') $('openPermissionSettings').textContent = 'Open privacy settings'
 $('shortcutLabel').textContent = api.shortcut
 setTheme(localStorage.getItem('theme') || 'dark')
 setAuto(localStorage.getItem('auto') === 'true')

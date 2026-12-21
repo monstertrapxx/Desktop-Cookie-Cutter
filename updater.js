@@ -29,18 +29,28 @@ function cmpVer(a, b) {
 // files the update never writes
 const SKIP = [/^debug[-_]/i, /^\.update-/i, /^_to_delete\//i, /^\.git\//, /^node_modules\/electron\//, /^node_modules\/\.bin\//];
 
-function request(url, { json = false, onProgress, dest, ua, redirects = 6, allowHttp = false } = {}) {
+function request(url, { json = false, onProgress, dest, ua, redirects = 6, allowHttp = false, etag = '', meta = null } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     if (u.protocol !== 'https:' && !(allowHttp && u.protocol === 'http:')) return reject(new Error('Only secure (https) update addresses are allowed'));
     const lib = u.protocol === 'http:' ? http : https;
-    const req = lib.get(u, { headers: { 'User-Agent': ua || 'desktop-cookie-cutter-updater', Accept: json ? 'application/vnd.github+json' : '*/*' }, timeout: 20000 }, (res) => {
+    const req = lib.get(u, { headers: { 'User-Agent': ua || 'desktop-cookie-cutter-updater', Accept: json ? 'application/vnd.github+json' : '*/*', ...(etag ? { 'If-None-Match': etag } : {}) }, timeout: 20000 }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         if (!redirects) return reject(new Error('Too many redirects'));
-        return resolve(request(new URL(res.headers.location, u).toString(), { json, onProgress, dest, ua, redirects: redirects - 1, allowHttp }));
+        return resolve(request(new URL(res.headers.location, u).toString(), { json, onProgress, dest, ua, redirects: redirects - 1, allowHttp, etag, meta }));
       }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error(res.statusCode === 404 ? 'No release found (404)' : res.statusCode === 403 ? 'GitHub is limiting requests right now, try again later' : 'Server answered ' + res.statusCode)); }
+      if (res.statusCode === 304) { res.resume(); if (meta) meta.notModified = true; return resolve(null); }      // unchanged since last time (and free: GitHub does not count these)
+      if (res.statusCode !== 200) {
+        res.resume()
+        if (res.statusCode === 403 || res.statusCode === 429) {       // GitHub's request limit: it says when to come back
+          const after = parseInt(res.headers['retry-after'] || '', 10), reset = parseInt(res.headers['x-ratelimit-reset'] || '', 10)
+          const secs = after > 0 ? after : reset > 0 ? Math.max(60, reset - Math.floor(Date.now() / 1000)) : 900
+          const err = new Error('Update checks are limited by GitHub for a while'); err.retryAfter = Math.min(secs, 3600); return reject(err)
+        }
+        return reject(new Error(res.statusCode === 404 ? 'No release found (404)' : 'Server answered ' + res.statusCode))
+      }
+      if (meta && res.headers.etag) meta.etag = res.headers.etag
       const total = parseInt(res.headers['content-length'] || '0', 10);
       if (dest) {
         let got = 0; const out = fs.createWriteStream(dest);
@@ -60,12 +70,13 @@ function request(url, { json = false, onProgress, dest, ua, redirects = 6, allow
 }
 
 function create(opts) {
-  const { appDir, currentVersion, repo, manifestUrl = '', packaged = false, publicKey = '', overlayDir = '', platform = process.platform, arch = process.arch, log = () => {}, relaunch = () => {}, openExternal = () => {}, apiBase = 'https://api.github.com', allowHttp = false } = opts;
+  const { appDir, currentVersion, repo, manifestUrl = '', packaged = false, publicKey = '', overlayDir = '', platform = process.platform, arch = process.arch, log = () => {}, relaunch = () => {}, openExternal = () => {}, apiBase = 'https://api.github.com', allowHttp = false, minGap = 60e3, quietGap = 10 * 60e3 } = opts;
   const configured = !!(repo || manifestUrl);
   const state = { status: configured ? 'idle' : 'unconfigured', current: currentVersion, latest: null, notes: '', url: '', publishedAt: '', mode: packaged && !overlayDir ? 'external' : 'inplace', error: '', progress: 0, checkedAt: 0, source: manifestUrl ? new URL(manifestUrl).host : repo || '' };
   const listeners = new Set();
   const set = (patch) => { Object.assign(state, patch); for (const f of listeners) { try { f({ ...state }); } catch {} } };
-  let release = null, busy = false;
+  let release = null, busy = false, blockedUntil = 0, lastTry = 0, lastOk = false, etag = '';
+  const waitMsg = () => { const m = Math.max(1, Math.ceil((blockedUntil - Date.now()) / 60e3)); return `GitHub is limiting update checks right now. Try again in about ${m} minute${m === 1 ? '' : 's'}.`; };
 
   const pickZip = (assets) => assets.find((a) => /\.zip$/i.test(a.name) && /update/i.test(a.name)) || null;
   const pickInstaller = (assets) => {
@@ -91,21 +102,36 @@ function create(opts) {
     return { tag_name: String(m.version), body: String(m.notes || ''), html_url: ok(m.page) ? m.page : '', published_at: String(m.date || ''), assets };
   }
 
+  // Pressing "Check for updates" over and over must not get the whole machine blocked by GitHub (60 requests an hour per address).
+  // So: a check made a moment ago is simply answered again from memory, a check that gets "limited" is not repeated until GitHub says
+  // it may be, and a check for an unchanged release is a conditional request that GitHub does not count.
   async function check({ quiet = false } = {}) {
     if (!configured) { set({ status: 'unconfigured' }); return { ...state }; }
-    if (busy) return { ...state };
+    if (busy || state.status === 'checking') return { ...state };
+    const now = Date.now();
+    if (blockedUntil > now) { if (state.status !== 'available') set({ status: 'error', error: waitMsg() }); return { ...state }; }
+    if (lastTry && now - lastTry < (quiet ? quietGap : lastOk ? minGap : Math.min(minGap, 10e3))) return { ...state };
+    lastTry = now; lastOk = false;
     if (!quiet || state.status !== 'available') set({ status: 'checking', error: '' });
     try {
-      const rel = manifestUrl ? fromManifest(await request(manifestUrl, { json: true, allowHttp, ua: 'desktop-cookie-cutter/' + currentVersion })) : await request(`${apiBase}/repos/${repo}/releases/latest`, { json: true, allowHttp, ua: 'desktop-cookie-cutter/' + currentVersion });
+      const meta = {};
+      let rel;
+      if (manifestUrl) rel = fromManifest(await request(manifestUrl, { json: true, allowHttp, ua: 'desktop-cookie-cutter/' + currentVersion }));
+      else {
+        rel = await request(`${apiBase}/repos/${repo}/releases/latest`, { json: true, allowHttp, ua: 'desktop-cookie-cutter/' + currentVersion, etag: release ? etag : '', meta });
+        if (meta.notModified && release) rel = release; else if (meta.etag) etag = meta.etag;
+      }
       const tag = rel.tag_name || rel.name || '';
       if (!parseVer(tag)) throw new Error('The latest release has no version number');
       release = rel;
+      lastOk = true;
       const newer = cmpVer(tag, currentVersion) > 0;
       set({ status: newer ? 'available' : 'uptodate', latest: tag.replace(/^v/i, ''), notes: String(rel.body || '').slice(0, 6000), url: rel.html_url || '', publishedAt: rel.published_at || '', checkedAt: Date.now(), error: '' });
       log('UPDATE check ' + (manifestUrl || repo) + ' latest=' + tag + ' current=' + currentVersion + ' -> ' + state.status);
     } catch (e) {
-      set({ status: quiet && state.status === 'available' ? 'available' : 'error', error: e.message, checkedAt: Date.now() });
-      log('UPDATE check failed: ' + e.message);
+      if (e.retryAfter) blockedUntil = Date.now() + e.retryAfter * 1000;
+      set({ status: quiet && state.status === 'available' ? 'available' : 'error', error: e.retryAfter ? waitMsg() : e.message, checkedAt: Date.now() });
+      log('UPDATE check failed: ' + e.message + (e.retryAfter ? ' (wait ' + e.retryAfter + 's)' : ''));
     }
     return { ...state };
   }
