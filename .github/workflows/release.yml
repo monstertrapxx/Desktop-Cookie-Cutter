@@ -44,7 +44,7 @@ jobs:
         run: |
           npm ci
           npx @electron/packager stage "Desktop Cookie Cutter" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} \
-            --out=dist --overwrite --prune=false --icon=stage/${{ matrix.icon }} --asar.unpackDir=node_modules/@napi-rs
+            --out=dist --overwrite --prune=false --icon=stage/${{ matrix.icon }} --extend-info=stage/extend-info.plist --extra-resource=stage/cutter-file.icns --asar.unpackDir=node_modules/@napi-rs
       - name: sign (ad hoc) and zip, Mac
         if: matrix.platform == 'darwin'
         run: |

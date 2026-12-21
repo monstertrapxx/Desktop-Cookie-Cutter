@@ -686,6 +686,7 @@ window.addEventListener('keydown', e => {
 api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = a?.source || ''; if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
 
 api.listen((type, data) => {
+  if (type === 'files') importMany(data)
   if (type === 'adjust') { putSize(data.size); angle = data.angle; adjust(false) }
   if (type === 'busy') $('window').classList.toggle('busy', data)
   if (type === 'cutter') showCutterState(data)
@@ -709,3 +710,4 @@ renderHistory()
 $('selectedName').textContent = current().name
 api.send('initial', payload(current()))
 api.send('adjust', {size: sizeNow(), angle})
+api.send('library-ready')

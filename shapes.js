@@ -1,4 +1,5 @@
 import {soften} from './soften.js'
+import horse from './horse.js'
 
 // Cutter outlines. Every shape is one closed path; outline() turns it into 800 points,
 // centred on the bounding box and scaled so the longest side is exactly 1.
@@ -35,4 +36,7 @@ export function outline(d) {
   return pts.map(v => ['x', 'y'].map((k, i) => (v[k] - (bounds[i][0] + bounds[i][1]) / 2) / size))
 }
 
-export const collection = library.map(([id, name, category]) => ({id, name, category, points: soften(outline(paths[id]))}))
+export const collection = [
+  ...library.map(([id, name, category]) => ({id, name, category, points: soften(outline(paths[id]))})),
+  {id: 'horse', name: 'Horse', category: 'Basic', points: horse}
+]

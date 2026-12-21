@@ -1,4 +1,10 @@
-Desktop Cookie Cutter 2.2.7
+Desktop Cookie Cutter 2.2.9
+
+- Horse added to the end of the Stock folder.
+- .cutter files open in the app: double-click one, drag it onto the app icon, or use Open with. If the app is already open, the file is added there.
+- .cutter files show the app icon. Windows sets this up by itself the first time the app runs. On Mac it needs this version installed as a new download (the in-app update cannot change it).
+- Opening the app a second time no longer starts a second copy.
+- First stamp: the graphics shaders and textures are now prepared in advance, so the first press no longer stalls and jumps.
 
 - Folders: one click selects a folder, double-click opens it. Export always saves what is selected: the selected folder, or the selected cutter (including one inside an open folder).
 - Right-click empty space in the library for New folder, Import and Export all.

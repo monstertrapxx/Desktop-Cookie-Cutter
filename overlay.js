@@ -107,6 +107,26 @@ function applyModel() {
   model = {...model, size: data.size, angle: data.angle, width: data.width, cx: data.cx, cy: data.cy}
   scene.setModel(model)
   layout(data.width || innerWidth)
+  warm()
+}
+// The first stamp used to stutter: the first time the cutter is pressed into the screen the graphics code compiles its shaders and
+// uploads textures, which stalls the animation and the cutter jumps. Do that work once up front, in one task with nothing painted
+// in between, using a blank 1px picture and the deepest part of the press.
+let warmed = false
+function warm() {
+  if (warmed || playing || held || pressing || !model?.points) return
+  warmed = true
+  const blank = document.createElement('canvas'); blank.width = blank.height = 2
+  try {
+    const stage = document.getElementById('stage'), metal = document.getElementById('cutter')
+    stage.style.opacity = metal.style.opacity = '0'
+    scene.setPiece(blank, {x: 0, y: 0, w: 2, h: 2})
+    for (const t of [0, 200, PRESS - 1, PRESS + 300]) scene.render(strike(t))
+    scene.render(hold(0)); scene.render(release(100, true))
+    scene.clearPiece()
+    scene.render(rest())
+    stage.style.opacity = metal.style.opacity = ''
+  } catch (error) { warmed = true; document.getElementById('stage').style.opacity = document.getElementById('cutter').style.opacity = ''; try { scene.clearPiece() } catch {} }
 }
 desktop.listen(async (type, data) => {
   if (type !== 'model' && pending) applyModel()

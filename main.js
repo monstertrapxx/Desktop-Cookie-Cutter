@@ -65,6 +65,52 @@ const shortcut = 'CommandOrControl+Shift+7'
 const canHide = process.platform === 'win32' || (process.platform === 'darwin' && Number(process.getSystemVersion().split('.')[0]) < 15)
 let hideFromCapture = canHide
 
+// ---- opening .cutter files: double-click one, drop it on the app icon, or "Open with".
+// Only one copy of the app runs. Opening a file while it is running (Windows passes the path on the command line of a second
+// launch, macOS sends an open-file event) hands the file to the copy that is already open.
+if (!app.requestSingleInstanceLock()) { app.quit(); return }
+const isCutterFile = p => typeof p === 'string' && /\.cutter$/i.test(p)
+const cutterFilesIn = argv => argv.slice(1).filter(a => isCutterFile(a) && fs.existsSync(a))
+function readCutterFiles(paths) {
+  return paths.slice(0, 20).map(p => {
+    const name = path.basename(p)
+    try {
+      if (fs.statSync(p).size > 20e6) return {name, error: 'That file is too big'}
+      return {name, text: fs.readFileSync(p, 'utf8')}
+    } catch { return {name, error: 'Could not be read'} }
+  })
+}
+let libraryReady = false
+const queuedFiles = cutterFilesIn(process.argv)
+function openCutterFiles(paths) {
+  if (!paths.length) return
+  if (!libraryReady) { queuedFiles.push(...paths); return }
+  try { showLibraryWindow() } catch {}
+  send(library, 'files', readCutterFiles(paths))
+}
+app.on('open-file', (event, file) => { event.preventDefault(); openCutterFiles([file]) })
+app.on('second-instance', (event, argv) => openCutterFiles(cutterFilesIn(argv)))
+
+// Windows: make .cutter files open in this app and show its icon (per user, no administrator rights, redone if the app is moved).
+async function registerFileType() {
+  if (process.platform !== 'win32' || !app.isPackaged) return
+  const exe = process.execPath, mark = path.join(app.getPath('userData'), 'file-type.json')
+  try { if (JSON.parse(fs.readFileSync(mark, 'utf8')).exe === exe) return } catch {}
+  const {execFile} = require('node:child_process')
+  const run = (file, args) => new Promise(resolve => execFile(file, args, {windowsHide: true}, error => resolve(!error)))
+  const set = (key, value) => run('reg.exe', ['add', 'HKCU\\Software\\Classes\\' + key, '/ve', '/d', value, '/f'])
+  const id = 'DesktopCookieCutter.cutter'
+  const results = [
+    await set('.cutter', id),
+    await set(id, 'Cookie cutter'),
+    await set(id + '\\DefaultIcon', exe + ',0'),
+    await set(id + '\\shell\\open\\command', '"' + exe + '" "%1"')
+  ]
+  if (!results.every(Boolean)) return
+  try { fs.writeFileSync(mark, JSON.stringify({exe})) } catch {}
+  run('ie4uinit.exe', ['-show'])           // asks Windows to refresh its icons
+}
+
 // --- the desktop cutter ----------------------------------------------------------------------------
 
 // The cutter is drawn on canvases a little larger than it needs, and they are only re-made when the cutter outgrows
@@ -166,7 +212,7 @@ const upd = require('./updater').create({
   publicKey: String((PKG.cookieCutter && PKG.cookieCutter.updateKey) || ''), overlayDir: path.join(app.getPath('userData'), 'program'),
   packaged: app.isPackaged && /\.asar/i.test(__dirname), log: (...a) => dbg(...a),
   openExternal: u => { if (/^https:\/\//i.test(u)) shell.openExternal(u) },
-  relaunch: () => { app.relaunch(); app.exit(0) }
+  relaunch: () => { app.releaseSingleInstanceLock(); app.relaunch(); app.exit(0) }
 })
 upd.onChange(st => send(library, 'update:state', st))
 
@@ -304,6 +350,7 @@ function createLibrary() {
     x: a.x + Math.max(0, a.width - 800), y: a.y + 40, width: 780, height: 400, minWidth: 640, minHeight: 360,
     show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
     resizable: true, maximizable: false, alwaysOnTop: true, title: 'Desktop Cookie Cutter',
+    ...(process.platform === 'win32' ? {icon: path.join(__dirname, 'icon.ico')} : {}),
     webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true}
   })
   library.setAlwaysOnTop(true, 'floating')
@@ -331,6 +378,7 @@ ipcMain.on('action', (event, type, data) => {
       case 'cleared': case 'held': case 'done': waiting.get(type)?.(data); waiting.delete(type); return
     }
   }
+  if (type === 'library-ready') { libraryReady = true; const paths = queuedFiles.splice(0); if (paths.length) openCutterFiles(paths); return }
   if (type === 'closeBtn') return app.quit()
   if (busy) return
   switch (type) {
@@ -371,7 +419,7 @@ ipcMain.on('action', (event, type, data) => {
       shell.showItemInFolder(bundle.endsWith('.app') ? bundle : process.execPath)
       break
     }
-    case 'relaunch': app.relaunch(); app.exit(0); break
+    case 'relaunch': app.releaseSingleInstanceLock(); app.relaunch(); app.exit(0); break
     case 'capture': stamp(); break
     case 'permission-settings': if (process.platform === 'darwin') tryCapture().then(() => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')); break
   }
@@ -445,13 +493,7 @@ ipcMain.handle('invoke', async (_, type, data) => {
     case 'cutter:open': {         // read one or more .cutter files; the window checks what is in them
       const r = await dialog.showOpenDialog(library, {title: 'Add cutters', properties: ['openFile', 'multiSelections'], filters: [{name: 'Cookie cutters', extensions: ['cutter']}]})
       if (r.canceled) return []
-      return r.filePaths.slice(0, 20).map(p => {
-        const name = path.basename(p)
-        try {
-          if (fs.statSync(p).size > 20e6) return {name, error: 'That file is too big'}
-          return {name, text: fs.readFileSync(p, 'utf8')}
-        } catch { return {name, error: 'Could not be read'} }
-      })
+      return readCutterFiles(r.filePaths)
     }
     case 'history:export': {
       const id = path.basename(String(data)), file = path.join(history(), id + '.png')
@@ -466,6 +508,7 @@ app.whenReady().then(() => {
   createOverlay()
   createLibrary()
   createTray()
+  registerFileType().catch(() => {})
   if (process.platform === 'darwin' && screenStatus() !== 'granted') setTimeout(tryCapture, 1500)   // first launch: macOS shows its own permission prompt right away
   if (process.platform === 'darwin') try { app.dock.setIcon(path.join(__dirname, 'icon.png')) } catch {}
   dbg('start', PKG.version, __dirname)
@@ -482,14 +525,14 @@ app.on('will-quit', () => globalShortcut.unregisterAll())
 // When run from source (npm start / start.command) the app watches its own files: change a window's code or
 // styles and that window reloads, change the main-process code and the whole app restarts. Nothing to press.
 if (!app.isPackaged) {
-  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'soften.js', 'cutterfile.js', 'organize.js'])
+  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'horse.js', 'soften.js', 'cutterfile.js', 'organize.js'])
   const overlayFiles = new Set(['overlay.html', 'overlay.js', 'scene.js', 'stamp.js'])
   const restartFiles = new Set(['main.js', 'capture.js', 'preload.js', 'package.json'])
   let pending = new Set(), timer
   const apply = () => {
     if (busy) { timer = setTimeout(apply, 500); return }      // never reload in the middle of a capture
     const changed = pending; pending = new Set()
-    if ([...changed].some(n => restartFiles.has(n))) { app.relaunch(); app.exit(0); return }
+    if ([...changed].some(n => restartFiles.has(n))) { app.releaseSingleInstanceLock(); app.relaunch(); app.exit(0); return }
     if ([...changed].some(n => libraryFiles.has(n) || n === 'metal.js') && library && !library.isDestroyed()) library.webContents.reloadIgnoringCache()
     if ([...changed].some(n => overlayFiles.has(n) || n === 'metal.js') && overlay && !overlay.isDestroyed()) { ready = false; overlay.webContents.reloadIgnoringCache() }
   }
