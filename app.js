@@ -38,7 +38,7 @@ function commit(change) {
   } catch (e) { restore(before); status(e.message || 'That could not be saved', true); return {ok: false} }
 }
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, query = '', appVersion = '', appSource = '', lastUpdate = null
+let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, pickedFolder = null, query = '', appVersion = '', appSource = '', lastUpdate = null
 const thumbs = new Map()
 
 const items = () => [...collection, ...lib.custom]
@@ -49,7 +49,7 @@ const TILTS = [28, 23, 18, 14, 9, 5, 0]
 const FACE = TILTS.length - 1
 const frame = (item, k) => { const key = item.id + ':' + k; if (!thumbs.has(key)) thumbs.set(key, preview(item.points, 240, TILTS[k])); return thumbs.get(key) }
 const thumb = item => frame(item, 0)
-const wantFace = card => card._hover || card.dataset.id === selectedId
+const wantFace = card => card._hover || (card.dataset.id === selectedId && !pickedFolder)
 function tiltCard(card) {
   const target = wantFace(card) ? FACE : 0
   card._target = target
@@ -151,7 +151,7 @@ function renameFolder(id) {
 function cutterCard(item) {
   const fav = favorites.includes(item.id), mine = item.category === 'Custom'
   const card = document.createElement('div')
-  card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
+  card.className = 'shape-card' + (item.id === selectedId && !pickedFolder ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
   card.dataset.id = item.id
   card.innerHTML = '<span class="model-slot"><img alt="" draggable="false"></span><span class="shape-name"></span><button class="favorite-toggle"></button>'
   card._item = item
@@ -189,7 +189,9 @@ function stockCard() {
   card.querySelector('.shape-name').textContent = STOCK.name
   card.querySelector('.folder-n').textContent = collection.length + ' items'
   card.title = 'Open this folder'
-  card.addEventListener('click', () => openFolder(STOCK.id))
+  card.classList.toggle('selected', pickedFolder === STOCK.id)
+  card.addEventListener('click', () => pickFolder(STOCK.id))
+  card.addEventListener('dblclick', () => openFolder(STOCK.id))
   return card
 }
 
@@ -202,7 +204,9 @@ function folderCard(folder) {
   card.querySelector('.shape-name').textContent = folder.name
   card.querySelector('.folder-n').textContent = cutters.length === 1 ? '1 item' : cutters.length + ' items'
   card.title = 'Open this folder'
-  card.addEventListener('click', () => openFolder(folder.id))
+  card.classList.toggle('selected', pickedFolder === folder.id)
+  card.addEventListener('click', () => pickFolder(folder.id))
+  card.addEventListener('dblclick', () => openFolder(folder.id))
   card.append(cardButton('rename', '✎', 'Rename folder', () => renameFolder(folder.id)), cardButton('more', '⋯', 'More', e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(folder, r.left, r.bottom + 2) }))
   card.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(folder, e.clientX, e.clientY) })
   dragSource(card, 'folder', folder.id)
@@ -211,12 +215,20 @@ function folderCard(folder) {
   return card
 }
 
+// One click picks a folder (what Export then saves); double-click opens it.
+function pickFolder(id) { pickedFolder = id; syncPick() }
+function syncPick() {
+  document.querySelectorAll('.shape-card').forEach(x => {
+    x.classList.toggle('selected', x.dataset.folder ? x.dataset.folder === pickedFolder : Boolean(x.dataset.id) && x.dataset.id === selectedId && !pickedFolder)
+    if (x._item) tiltCard(x)
+  })
+}
 function openFolder(id) {
-  openFolderId = id
+  openFolderId = id; pickedFolder = null
   renderGallery()
   $('galleryViewport').scrollLeft = 0
 }
-function closeFolder() { openFolderId = null; renderGallery() }
+function closeFolder() { openFolderId = null; pickedFolder = null; renderGallery() }
 
 function newFolder(withCutter = null) {
   if (query) { query = ''; $('search').value = '' }
@@ -352,7 +364,8 @@ function select(id) {
   write('selected', id)
   const item = current()
   $('selectedName').textContent = item.name
-  document.querySelectorAll('.shape-card').forEach(x => { x.classList.toggle('selected', x.dataset.id === id); if (x._item) tiltCard(x) })
+  pickedFolder = null
+  syncPick()
   markEquipped()
   api.send('select', payload(item))
 }
@@ -584,11 +597,21 @@ $('importButton').onclick = () => $('importFile').click()
 $('openCutterFile').onclick = openCutterFiles
 // Export: the open folder, or else the selected cutter (only your own cutters and folders can be exported, not the Stock ones)
 function exportSelected() {
-  const folder = openFolderId && lib.folders.find(f => f.id === openFolderId)
-  if (folder) { shareFolder(folder); return }
+  const folderOf = id => lib.folders.find(f => f.id === id)
+  if (pickedFolder) {                              // a folder was clicked: export that folder
+    const f = folderOf(pickedFolder)
+    if (f) { shareFolder(f); return }
+    status('The Stock folder cannot be exported', true); return
+  }
+  const open = openFolderId && folderOf(openFolderId)
   const cutter = lib.custom.find(c => c.id === selectedId)
+  if (open) {                                       // inside a folder: the selected cutter if it is in here, otherwise the whole folder
+    if (cutter && org.inside(lib, open).some(c => c.id === cutter.id)) share(cutter.name, [cutter], [])
+    else shareFolder(open)
+    return
+  }
   if (cutter) { share(cutter.name, [cutter], []); return }
-  status('Select one of your own cutters, or open a folder, to export it', true)
+  status('Select one of your own cutters or folders to export it', true)
 }
 $('exportButton').onclick = exportSelected
 // right-click on empty space in the gallery
