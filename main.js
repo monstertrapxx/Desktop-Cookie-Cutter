@@ -38,15 +38,17 @@ if (!global.__DCC_BUNDLED_DIR) {
       const {cmpVer} = require('./updater')
       const cur = JSON.parse(fs.readFileSync(curFile, 'utf8'))
       const dir = path.join(base, String(cur.version))
+      if (cur.version && cur.bad && cmpVer(cur.version, require('./package.json').version) > 0) global.__DCC_SKIPPED = 'update ' + cur.version + ' was set aside after failing to start'
       if (cur.version && !cur.bad && cmpVer(cur.version, require('./package.json').version) > 0 && fs.existsSync(path.join(dir, 'main.js'))) {
         const opkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
         const need = parseInt(opkg.cookieCutter && opkg.cookieCutter.minElectron, 10) || 0
-        if (opkg.version === cur.version && parseInt(process.versions.electron, 10) >= need) {
-          if ((cur.tries || 0) >= 2) { try { fs.writeFileSync(curFile, JSON.stringify({...cur, bad: true})) } catch {} }
-          else {
-            fs.writeFileSync(curFile, JSON.stringify({...cur, tries: (cur.tries || 0) + 1}))
-            ov = {dir, version: cur.version, good: () => { try { fs.writeFileSync(curFile, JSON.stringify({...cur, tries: 0})) } catch {} }}
-          }
+        if (opkg.version !== cur.version || parseInt(process.versions.electron, 10) < need) global.__DCC_SKIPPED = 'update ' + cur.version + ' does not fit this app'
+        else if ((cur.tries || 0) >= 3) { global.__DCC_SKIPPED = 'update ' + cur.version + ' was set aside after failing to start'; try { fs.writeFileSync(curFile, JSON.stringify({...cur, bad: true})) } catch {} }
+        else {
+          fs.writeFileSync(curFile, JSON.stringify({...cur, tries: (cur.tries || 0) + 1}))
+          // A start counts as good once the window is up, or when the app is closed normally. The file is read again first, so a newer
+          // update installed in the meantime is never overwritten with this older record.
+          ov = {dir, version: cur.version, good: () => { try { const now = JSON.parse(fs.readFileSync(curFile, 'utf8')); if (now.version === cur.version && now.tries) fs.writeFileSync(curFile, JSON.stringify({...now, tries: 0})) } catch {} }}
         }
       }
     }
@@ -206,6 +208,15 @@ function pointer() {
 
 // --- updates: Settings > Updates. Looks at the newest GitHub release, installs its signed update file, restarts ---------------------
 const PKG = (() => { try { return require('./package.json') } catch { return {} } })()
+// A downloaded update that has got as far as showing its window is a good start: clear its failed-start count. The record is read
+// again and only changed if it still names this running version, so an update installed while the app is open is never undone.
+function markGood() {
+  if (!global.__DCC_OVERLAY) return
+  try {
+    const file = path.join(app.getPath('userData'), 'program', 'current.json'), now = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (String(now.version) === String(PKG.version) && now.tries) fs.writeFileSync(file, JSON.stringify({...now, tries: 0}))
+  } catch {}
+}
 const UPDATE_REPO = (() => { const r = String((PKG.cookieCutter && PKG.cookieCutter.updateRepo) || '').trim(); return /^[\w.-]+\/[\w.-]+$/.test(r) ? r : '' })()
 const upd = require('./updater').create({
   appDir: __dirname, currentVersion: PKG.version || app.getVersion(), repo: UPDATE_REPO,
@@ -355,7 +366,7 @@ function createLibrary() {
   })
   library.setAlwaysOnTop(true, 'floating')
   library.loadFile(path.join(__dirname, 'index.html'))
-  library.once('ready-to-show', () => library.show())
+  library.once('ready-to-show', () => { library.show(); setTimeout(() => { try { markGood() } catch {} }, 3000) })
   library.on('closed', () => app.quit())
 }
 
@@ -434,7 +445,7 @@ ipcMain.handle('invoke', async (_, type, data) => {
       if (!app.isPackaged) { const st = upd.getState(); if (st.url) shell.openExternal(st.url); return st }     // running from the source folder: never overwrite your own code
       const st = await upd.apply(); if (st.status === 'ready') setTimeout(() => upd.restart(), 1500); return st }
     case 'update:open': { const u = String(data || ''); if (/^https:\/\/github\.com\//i.test(u)) shell.openExternal(u); return true }
-    case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO, source: global.__DCC_OVERLAY ? 'downloaded update' : app.isPackaged ? 'installed app' : 'source folder'}
+    case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO, source: global.__DCC_OVERLAY ? 'downloaded update' : app.isPackaged ? 'installed app' : 'source folder', skipped: global.__DCC_SKIPPED || ''}
     case 'capture:info': return {canHide, keepVisible: hideFromCapture}
     case 'permission:who': return process.env.DCC_VIA === 'Terminal' ? 'Terminal' : 'Desktop Cookie Cutter'
     case 'permission:open':       // the system's own privacy page (Windows has no per-app screen recording switch)
@@ -514,12 +525,12 @@ app.whenReady().then(() => {
   dbg('start', PKG.version, __dirname)
   setInterval(pointer, 8)
   setTimeout(() => { if (UPDATE_REPO) upd.check({quiet: true}) }, 5000)
-  setTimeout(() => { try { global.__DCC_OVERLAY?.good() } catch {} }, 20000)     // a program update that stayed up this long is kept
+  setTimeout(() => { try { markGood() } catch {} }, 20000)     // a program update that stayed up this long is kept
   const relayout = () => { if (active) refresh() }
   screen.on('display-removed', relayout); screen.on('display-metrics-changed', relayout)
   if (!globalShortcut.register(shortcut, stamp)) dialog.showMessageBox({message: 'The capture shortcut is already in use. Use the Capture button instead.'})
 })
-app.on('will-quit', () => globalShortcut.unregisterAll())
+app.on('will-quit', () => { globalShortcut.unregisterAll(); try { markGood() } catch {} })
 
 // --- live editing -----------------------------------------------------------------------------------------
 // When run from source (npm start / start.command) the app watches its own files: change a window's code or

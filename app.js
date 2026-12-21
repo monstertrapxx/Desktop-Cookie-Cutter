@@ -683,7 +683,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'F2' && view === 'cutters' && $('designer').hidden) { const c = lib.custom.find(x => x.id === selectedId); if (c) renameCutter(c.id); return }
   if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide')
 })
-api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = a?.source || ''; if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
+api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = (a?.source || '') + (a?.skipped ? '; ' + a.skipped : ''); if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
 
 api.listen((type, data) => {
   if (type === 'files') importMany(data)

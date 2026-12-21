@@ -1,5 +1,6 @@
-Desktop Cookie Cutter 2.2.11
+Desktop Cookie Cutter 2.2.12
 
+- Updates: fixed the app sometimes going back to an older version after updating. An update is now counted as working as soon as the window opens, and closing the app can no longer undo an update installed during that session. Settings > Updates says when an update was set aside and why.
 - Scrolling or pinching on the cutter no longer resizes it. Size is set with the slider and buttons in the window. Shift + scroll still rotates.
 - Editor: removed the "Fill interior holes" option. It had no effect on the finished cutter.
 - Horse added to the end of the Stock folder.
