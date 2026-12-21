@@ -102,6 +102,15 @@ function refresh(full = false) {
   if (!overlay.isVisible()) overlay.showInactive()
 }
 
+// Where the system allows it, our windows are left out of screen captures for as long as the cutter is on the desktop. It is switched on when the
+// cutter is put on and off when it is taken off, never at the moment of a capture: changing it then makes the windows blink.
+let shielded = false
+function shield(on) {
+  on = Boolean(on && hideFromCapture)
+  if (on === shielded) return
+  shielded = on
+  for (const w of [overlay, library]) { try { if (w && !w.isDestroyed()) w.setContentProtection(on) } catch {} }
+}
 function activate() {
   if (!state.item) return
   if (!active) {
@@ -110,6 +119,7 @@ function activate() {
     state.y = Math.round(d.y + d.height / 2)
     active = true
   }
+  shield(true)
   refresh(true)
   send(library, 'cutter', true)
   updateTray()
@@ -117,6 +127,7 @@ function activate() {
 
 function hideCutter() {
   active = false; drag = null; interactive = false
+  shield(false)
   overlay.hide()
   send(library, 'cutter', false)
   updateTray()
@@ -163,8 +174,12 @@ function ask(type, data, reply, limit) {
   })
 }
 
+// Where captures go: the folder the person chose in Settings (kept in settings.json in the app's data folder), else Pictures.
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json')
+const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {} } catch { return {} } }
+const saveDir = () => { const d = readSettings().saveDir; try { if (typeof d === 'string' && fs.statSync(d).isDirectory()) return d } catch {} return app.getPath('pictures') }
 async function save(png, name) {
-  const defaultPath = path.join(app.getPath('pictures'), `${name} ${Date.now()}.png`)
+  const defaultPath = path.join(saveDir(), `${name} ${Date.now()}.png`)
   const opts = {title: 'Save PNG', defaultPath, filters: [{name: 'PNG', extensions: ['png']}]}
   let dest = defaultPath
   if (!auto) {
@@ -172,6 +187,7 @@ async function save(png, name) {
     dest = (await (parent ? dialog.showSaveDialog(parent, opts) : dialog.showSaveDialog(opts))).filePath
   }
   if (!dest) return null
+  fs.mkdirSync(path.dirname(dest), {recursive: true})
   fs.writeFileSync(dest, png)
   fs.mkdirSync(history(), {recursive: true})
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -217,8 +233,7 @@ async function stamp() {
     // the capture, so the cutter starts pressing into the screen at once while the screen is grabbed behind it.
     // Elsewhere it blinks out in place for the instant the screen is grabbed. It never lifts away.
     if (protect) {
-      overlay.setContentProtection(true)
-      if (showLibrary) library.setContentProtection(true)
+      shield(true)                                          // already on since the cutter was put on: nothing blinks
       send(overlay, 'press'); pressed = true
       await delay(45)
     } else {
@@ -228,7 +243,6 @@ async function stamp() {
     dbg('capturing')
     let piece
     try { piece = await capture(state) } finally {
-      if (protect) { overlay.setContentProtection(false); if (!library.isDestroyed()) library.setContentProtection(false) }
     }
     dbg('captured', piece.width, piece.height)
     // screen coordinates: the cutter window turns them into its own, using where it really is
@@ -329,7 +343,7 @@ ipcMain.on('action', (event, type, data) => {
       refresh()
       break
     case 'auto': auto = Boolean(data); break
-    case 'keep-visible': hideFromCapture = canHide && Boolean(data); break
+    case 'keep-visible': hideFromCapture = canHide && Boolean(data); shield(active); break
     case 'designer': {
       // the designer needs room: grow the window leftwards (keeping its right edge), and put it back afterwards
       const b = library.getBounds(), wa = screen.getDisplayMatching(b).workArea
@@ -341,6 +355,7 @@ ipcMain.on('action', (event, type, data) => {
       } else if (library.__before) { library.setBounds(library.__before); library.__before = null }
       break
     }
+    case 'name': if (state.item) state.item = {...state.item, name: String(data || '').slice(0, 60)}; break   // a cutter was renamed
     case 'hide': hideCutter(); break
     case 'min': library.hide(); break                       // hide to the menu bar; the icon there brings it back
     case 'quit': app.quit(); break
@@ -367,6 +382,10 @@ ipcMain.handle('invoke', async (_, type, data) => {
     case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO}
     case 'capture:info': return {canHide, keepVisible: hideFromCapture}
     case 'permission:who': return process.env.DCC_VIA === 'Terminal' ? 'Terminal' : 'Desktop Cookie Cutter'
+    case 'permission:open':       // the system's own privacy page (Windows has no per-app screen recording switch)
+      if (process.platform === 'win32') shell.openExternal('ms-settings:privacy')
+      else if (process.platform === 'darwin') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
+      return true
     case 'permission:request': {
       await screenAllowed()                                  // gets this app into the Screen Recording list
       await new Promise(r => setTimeout(r, 600))             // let macOS show its own prompt first, if it is going to
@@ -388,9 +407,38 @@ ipcMain.handle('invoke', async (_, type, data) => {
       for (const ext of ['.json', '.png']) try { fs.unlinkSync(path.join(history(), path.basename(String(data)) + ext)) } catch {}
       return true
     case 'history:clear': fs.rmSync(history(), {recursive: true, force: true}); return true
+    case 'savedir:get': return saveDir()
+    case 'savedir:choose': {
+      const r = await dialog.showOpenDialog(library, {title: 'Save captures to', defaultPath: saveDir(), properties: ['openDirectory', 'createDirectory']})
+      if (r.canceled || !r.filePaths[0]) return null
+      try { fs.writeFileSync(settingsFile(), JSON.stringify({...readSettings(), saveDir: r.filePaths[0]})) } catch { return null }
+      return r.filePaths[0]
+    }
+    case 'cutter:save': {         // a .cutter file: one cutter, a pack, or everything
+      const text = String(data?.text || '')
+      if (!text || text.length > 20e6) return {ok: false, error: 'Nothing to save'}
+      const name = String(data?.name || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'cutters'
+      const r = await dialog.showSaveDialog(library, {title: 'Share cutters', defaultPath: path.join(app.getPath('documents'), name + '.cutter'), filters: [{name: 'Cookie cutters', extensions: ['cutter']}]})
+      if (r.canceled || !r.filePath) return {ok: false}
+      const file = /\.cutter$/i.test(r.filePath) ? r.filePath : r.filePath + '.cutter'
+      try { fs.writeFileSync(file, text, 'utf8') } catch (e) { return {ok: false, error: 'Could not save: ' + e.message} }
+      try { shell.showItemInFolder(file) } catch {}
+      return {ok: true, name: path.basename(file)}
+    }
+    case 'cutter:open': {         // read one or more .cutter files; the window checks what is in them
+      const r = await dialog.showOpenDialog(library, {title: 'Add cutters', properties: ['openFile', 'multiSelections'], filters: [{name: 'Cookie cutters', extensions: ['cutter']}]})
+      if (r.canceled) return []
+      return r.filePaths.slice(0, 20).map(p => {
+        const name = path.basename(p)
+        try {
+          if (fs.statSync(p).size > 20e6) return {name, error: 'That file is too big'}
+          return {name, text: fs.readFileSync(p, 'utf8')}
+        } catch { return {name, error: 'Could not be read'} }
+      })
+    }
     case 'history:export': {
       const id = path.basename(String(data)), file = path.join(history(), id + '.png')
-      const r = await dialog.showSaveDialog(library, {title: 'Save PNG', defaultPath: path.join(app.getPath('pictures'), id + '.png'), filters: [{name: 'PNG', extensions: ['png']}]})
+      const r = await dialog.showSaveDialog(library, {title: 'Save PNG', defaultPath: path.join(saveDir(), id + '.png'), filters: [{name: 'PNG', extensions: ['png']}]})
       if (!r.canceled && r.filePath) fs.copyFileSync(file, r.filePath)
       return !r.canceled
     }
@@ -417,7 +465,7 @@ app.on('will-quit', () => globalShortcut.unregisterAll())
 // When run from source (npm start / start.command) the app watches its own files: change a window's code or
 // styles and that window reloads, change the main-process code and the whole app restarts. Nothing to press.
 if (!app.isPackaged) {
-  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js'])
+  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'soften.js', 'cutterfile.js', 'organize.js'])
   const overlayFiles = new Set(['overlay.html', 'overlay.js', 'scene.js', 'stamp.js'])
   const restartFiles = new Set(['main.js', 'capture.js', 'preload.js', 'package.json'])
   let pending = new Set(), timer

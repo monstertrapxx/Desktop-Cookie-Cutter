@@ -2,7 +2,7 @@
 // convex tips round off a little, and inside corners (the notch of a heart, the crook of an arm) round off more,
 // because the strip has thickness. This rounds an outline to those minimum bend radii, in units of the
 // cutter's longest side, and hands back an evenly spaced, centred outline whose longest side is exactly 1.
-export const BEND = {convex: .009, concave: .02, spacing: .0024, most: 4200}
+export const BEND = {convex: .016, concave: .024, spacing: .0024, most: 4200}
 
 const resample = (pts, count) => {
   const n = pts.length, cum = [0]

@@ -152,3 +152,64 @@ for (const [name, shape] of Object.entries(sharpShapes)) {
     assert.ok(again.every((p, i) => Math.hypot(p[0] - out[i][0], p[1] - out[i][1]) < .004), 'softening twice changes nothing')
   })
 }
+
+// ---- .cutter files and the folders they fill -----------------------------------------------------------------
+const ring = (n = 120, r = .5) => Array.from({length: n}, (_, i) => [r * Math.cos(2 * Math.PI * i / n), r * Math.sin(2 * Math.PI * i / n)])
+const sample = (name, key, r) => ({id: 'x', key, name, points: ring(120, r)})
+test('a .cutter file round-trips a loose cutter and a pack, and is centred and unit sized when read back', async () => {
+  const {build, stringify, parse} = await esm('./cutterfile.js')
+  const text = stringify(build({name: 'Mine', cutters: [sample('Dot', 'aaaaaa', .5)], folders: [{name: 'Pack', cutters: [sample('Big', 'bbbbbb', 3), sample('Tiny', 'cccccc', .01)]}]}))
+  const r = parse(text)
+  assert.equal(r.cutters.length, 1); assert.equal(r.folders.length, 1); assert.equal(r.folders[0].cutters.length, 2)
+  assert.equal(r.folders[0].name, 'Pack'); assert.equal(r.cutters[0].key, 'aaaaaa')
+  for (const c of [...r.cutters, ...r.folders[0].cutters]) {
+    const xs = c.points.map(p => p[0]), ys = c.points.map(p => p[1])
+    assert.ok(Math.abs(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) - 1) < 1e-9)
+    assert.ok(Math.abs(Math.max(...xs) + Math.min(...xs)) < 1e-9)
+  }
+})
+test('a .cutter file from somewhere else is checked, not trusted', async () => {
+  const {parse, build, stringify, FORMAT} = await esm('./cutterfile.js')
+  assert.throws(() => parse('hello'), /not a cutter file/)
+  assert.throws(() => parse('{"format":"something-else"}'), /not a Desktop Cookie Cutter file/)
+  assert.throws(() => parse(JSON.stringify({format: FORMAT, version: 99, cutters: []})), /newer/)
+  assert.throws(() => parse(JSON.stringify({format: FORMAT, version: 1, cutters: []})), /no cutters/)
+  const good = JSON.parse(stringify(build({cutters: [sample('Ok', 'okokok', .5)]})))
+  const bad = [{name: 'nan', pts: good.cutters[0].pts.map(() => 'x')}, {name: 'short', pts: [0, 0, 1, 1]}, {name: 'huge', pts: good.cutters[0].pts.map(v => v * 1e9)},
+    {name: 'noise', pts: Array.from({length: 400}, (_, i) => (i % 2 ? 1 : -1) * (i % 7) * 3)}, null, 5]
+  const r = parse(JSON.stringify({...good, cutters: [...good.cutters, ...bad]}))
+  assert.equal(r.cutters.length, 1); assert.equal(r.skipped, bad.length)
+  assert.throws(() => parse(JSON.stringify({...good, cutters: Array.from({length: 501}, () => good.cutters[0])})), /too many/)
+  assert.equal(parse(JSON.stringify({...good, name: '<b>' + 'x'.repeat(80) + '</b>'})).name.includes('<'), false)
+  assert.equal(parse(JSON.stringify({...good, cutters: [{...good.cutters[0], key: '../../etc'}]})).cutters[0].key.includes('/'), false)
+})
+test('renaming keeps names unique and never empty; folders arrange, merge and tidy', async () => {
+  const o = await esm('./organize.js')
+  const lib = {fixed: [{id: 'heart', name: 'Heart'}], custom: ['A', 'B', 'C', 'D'].map((n, i) => ({id: 'c' + i, key: 'k' + i, name: n, points: []})), folders: []}
+  assert.equal(o.renameCutter(lib, 'c0', '  Heart '), 'Heart 2')
+  assert.equal(o.renameCutter(lib, 'c0', ''), 'Heart 2')
+  assert.equal(o.renameCutter(lib, 'c0', 'heart 2'), 'heart 2')           // renaming to what it already is (any case) is not a clash
+  assert.equal(o.renameCutter(lib, 'c1', 'x'.repeat(60)).length, 28)
+  const f = o.addFolder(lib, 'Pets'), g = o.addFolder(lib, 'pets')
+  assert.equal(g.name, 'pets 2')
+  assert.ok(o.place(lib, 'c2', {folder: f.id})); assert.ok(o.place(lib, 'c3', {folder: f.id, before: 'c2'}))
+  assert.deepEqual(f.ids, ['c3', 'c2']); assert.deepEqual(o.loose(lib).map(c => c.id), ['c0', 'c1'])
+  assert.ok(o.place(lib, 'c2', {folder: g.id})); assert.deepEqual(f.ids, ['c3']); assert.deepEqual(g.ids, ['c2'])     // moving takes it out of the old folder
+  assert.ok(o.place(lib, 'c3', {before: 'c0'})); assert.deepEqual(lib.custom.map(c => c.id).slice(0, 2), ['c3', 'c0']); assert.deepEqual(f.ids, [])
+  assert.equal(o.place(lib, 'nope', {folder: f.id}), false); assert.equal(o.place(lib, 'c0', {folder: 'nope'}), false)
+  o.removeFolder(lib, g.id); assert.ok(lib.custom.some(c => c.id === 'c2') && o.loose(lib).some(c => c.id === 'c2'))
+  o.removeCutter(lib, 'c1'); assert.ok(!lib.custom.some(c => c.id === 'c1'))
+  lib.folders[0].ids = ['c3', 'ghost', 'c3']; o.tidy(lib); assert.deepEqual(lib.folders[0].ids, ['c3'])
+})
+test('importing the same pack twice adds it once, and fills an existing folder of the same name', async () => {
+  const o = await esm('./organize.js')
+  const lib = {fixed: [], custom: [], folders: []}
+  const parsed = {name: 'P', cutters: [{key: 'k1', name: 'One', points: []}], folders: [{name: 'Zoo', cutters: [{key: 'k2', name: 'Cat', points: []}, {key: 'k3', name: 'Dog', points: []}]}]}
+  const make = c => ({key: c.key, name: c.name, points: c.points})
+  assert.deepEqual(o.merge(lib, parsed, make), {added: 3, had: 0, folders: 1})
+  assert.deepEqual(o.merge(lib, parsed, make), {added: 0, had: 3, folders: 0})
+  const more = {name: 'P2', cutters: [], folders: [{name: 'ZOO', cutters: [{key: 'k4', name: 'Cat', points: []}]}]}
+  assert.deepEqual(o.merge(lib, more, make), {added: 1, had: 0, folders: 0})
+  assert.equal(lib.folders.length, 1); assert.equal(lib.folders[0].ids.length, 3)
+  assert.ok(new Set(lib.custom.map(c => c.name)).size === lib.custom.length, 'names stay unique ("Cat", "Cat 2")')
+})

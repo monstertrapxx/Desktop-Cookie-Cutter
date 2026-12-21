@@ -20,7 +20,7 @@ const add = (rel) => {
   if (skip.test(rel)) return;
   files[rel] = [new Uint8Array(fs.readFileSync(abs)), { level: /\.(glb|png|jpg|jpeg|zip)$/i.test(rel) ? 0 : 6, mtime: st.mtime }];
 };
-['main.js', 'preload.js', 'capture.js', 'updater.js', 'package.json', 'README.md', 'index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'soften.js', 'metal.js', 'overlay.html', 'overlay.js', 'scene.js', 'stamp.js', 'icon.png', 'trayTemplate.png', 'trayTemplate@2x.png', 'desktop-cookie-cutter-logo.svg', 'desktop-cookie-cutter-logo-white.svg',
+['main.js', 'preload.js', 'capture.js', 'updater.js', 'package.json', 'README.md', 'index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'soften.js', 'cutterfile.js', 'organize.js', 'metal.js', 'overlay.html', 'overlay.js', 'scene.js', 'stamp.js', 'icon.png', 'trayTemplate.png', 'trayTemplate@2x.png', 'desktop-cookie-cutter-logo.svg', 'desktop-cookie-cutter-logo-white.svg',
   'node_modules/three/build/three.module.js', 'node_modules/three/build/three.core.js'].forEach(add);
 if (!files['main.js'] || !files['package.json']) { console.error('main.js / package.json not found'); process.exit(1); }
 const out = path.join(root, 'dist'); fs.mkdirSync(out, { recursive: true });

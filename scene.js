@@ -43,38 +43,39 @@ export function createScene(stageCanvas, cutterCanvas) {
     g.fillRect(0, 0, W, W)
     // the walls of the pit shade its floor, mostly along the edges the light is blocked by
     g.filter = `blur(${.014 * size}px)`
-    g.translate(LIGHT.x * .02 * size, LIGHT.y * .02 * size)
-    g.strokeStyle = `rgba(0,0,0,${Math.min(.5, depth * 1.1)})`
-    g.lineWidth = .06 * size
+    g.translate(LIGHT.x * .008 * size, LIGHT.y * .008 * size)
+    g.strokeStyle = `rgba(0,0,0,${Math.min(.4, depth * .9)})`
+    g.lineWidth = .04 * size
     g.stroke(outline())
     g.restore()
   }
 
+  // The lip of the hole: one fine line sitting exactly on the outline, dark where the wall is in shade (top left) and
+  // bright where it catches the light (bottom right), so it reads as an edge in the screen instead of a glowing ring.
   function groove(a) {
-    const px = Math.max(1, size / 260)
+    const px = Math.max(1, size / 260), R = size * .62, mid = W / 2
+    const lit = g.createLinearGradient(mid - LIGHT.x * R, mid - LIGHT.y * R, mid + LIGHT.x * R, mid + LIGHT.y * R)
+    lit.addColorStop(0, `rgba(0,0,0,${.5 * a})`)
+    lit.addColorStop(.5, `rgba(0,0,0,${.1 * a})`)
+    lit.addColorStop(1, `rgba(255,255,255,${.3 * a})`)
     g.save()
     g.lineJoin = 'round'
-    g.filter = `blur(${.5 * px}px)`
-    g.strokeStyle = `rgba(255,255,255,${.4 * a})`
+    g.filter = `blur(${.4 * px}px)`
+    g.strokeStyle = lit
     g.lineWidth = 1.6 * px
-    g.translate(1.5 * px, 1.7 * px)
-    g.stroke(outline())
-    g.translate(-2.4 * px, -2.7 * px)
-    g.strokeStyle = `rgba(0,0,0,${.7 * a})`
-    g.lineWidth = 2.4 * px
     g.stroke(outline())
     g.restore()
   }
 
-  // where the walls enter the screen they pinch it: a soft dark line hugging the outside of the outline
+  // where the walls enter the screen they pinch it: a soft dark line hugging the outside of the outline, the same width all round
   function contact(amount) {
     g.save()
     g.lineJoin = 'round'
+    const o = new Path2D(); o.rect(-W, -W, 3 * W, 3 * W); o.addPath(outline()); g.clip(o, 'evenodd')
     g.filter = `blur(${.004 * size + 1}px)`
-    g.strokeStyle = `rgba(0,0,0,${.55 * amount})`
-    g.lineWidth = .02 * size
-    g.translate(LIGHT.x * .004 * size, LIGHT.y * .004 * size)
-    g.stroke(outline(1 + .012 * amount))
+    g.strokeStyle = `rgba(0,0,0,${.5 * amount})`
+    g.lineWidth = .016 * size
+    g.stroke(outline())
     g.restore()
   }
 

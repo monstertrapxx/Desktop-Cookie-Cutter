@@ -72,7 +72,7 @@ function studio() {
   c.width = w; c.height = h
   const g = c.getContext('2d')
   const sky = g.createLinearGradient(0, 0, 0, h)
-  ;[[0, '#ffffff'], [.2, '#f8fbff'], [.4, '#d3dbe4'], [.5, '#a7b1bc'], [.56, '#7c8793'], [.66, '#8a95a1'], [.8, '#aab4be'], [1, '#c3cbd4']]
+  ;[[0, '#ffffff'], [.2, '#f8fbff'], [.4, '#d3dbe4'], [.5, '#aab4bf'], [.56, '#97a2ae'], [.66, '#9ea9b5'], [.8, '#aab4be'], [1, '#c3cbd4']]
     .forEach(([s, col]) => sky.addColorStop(s, col))
   g.fillStyle = sky; g.fillRect(0, 0, w, h)
   // vertical strip lights around the room
@@ -84,12 +84,14 @@ function studio() {
   }
   // ground reflection: wedges of light and shade by azimuth, concentrated at the nadir
   const wedges = [[0, .06, .95], [.06, .09, .16], [.15, .07, .8], [.22, .1, .28], [.32, .06, 1], [.38, .1, .12], [.48, .08, .85], [.56, .09, .3], [.65, .07, .95], [.72, .1, .18], [.82, .08, .8], [.9, .1, .3]]
+  g.filter = 'blur(26px)'
   for (const [x, wd, a] of wedges) {
     const gr = g.createLinearGradient(0, h * .66, 0, h)
     const rgb = a > .5 ? '255,255,255' : '10,12,16'
     gr.addColorStop(0, `rgba(${rgb},0)`); gr.addColorStop(.45, `rgba(${rgb},${a > .5 ? a * .9 : (1 - a) * .85})`); gr.addColorStop(1, `rgba(${rgb},${a > .5 ? a : (1 - a) * .9})`)
     g.fillStyle = gr; g.fillRect(x * w, h * .66, wd * w, h * .34)
   }
+  g.filter = 'none'
   const tex = new T.CanvasTexture(c)
   tex.mapping = T.EquirectangularReflectionMapping
   tex.colorSpace = T.SRGBColorSpace

@@ -135,7 +135,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .category + .category { border-left: 1px solid var(--line); }
 .category:hover { background: var(--sel); color: var(--text); }
 .category.active { background: var(--strong); color: var(--strong-ink); }
-.collection-note { overflow: hidden; color: var(--text-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.collection-note { min-width: 0; overflow: hidden; color: var(--text-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .collection-count { min-width: 24px; margin-left: auto; color: var(--text-3); font: 11px var(--mono); text-align: right; }
 
 .gallery-viewport {
@@ -276,7 +276,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .favorite-item { padding: 9px 13px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--text); }
 .favorite-item:hover { border-color: var(--strong); background: var(--sel); }
 
-.settings-view { padding: 12px 18px; }
+.settings-view { padding: 12px 18px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .settings-view .section-heading { margin-bottom: 4px; }
 .setting-row { display: flex; min-height: 42px; align-items: center; justify-content: space-between; padding: 7px 2px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; }
 .setting-row kbd { padding: 4px 7px; border: 1px solid var(--line-2); border-radius: var(--r); background: transparent; color: var(--text); font: 11px var(--mono); }
@@ -355,9 +355,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .seg-label { padding: 0 6px; color: var(--text-3); font: 11px var(--mono); }
 .d-row .seg select { border: 0; background: transparent; color: var(--text); font: 12px var(--mono); }
 .d-row .seg select option { color: #000; }
-.drop-target::after { content: 'Drop a picture to make a cutter'; position: absolute; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--strong); background: var(--panel-bg); font: 700 14px var(--mono); }
-.shape-card .remove-custom { position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-bg); color: var(--text); font-size: 12px; line-height: 1; opacity: 0; }
-.shape-card:hover .remove-custom { opacity: 1; }
+.drop-target::after { content: 'Drop a picture to make a cutter, or a .cutter file to add it'; position: absolute; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--strong); background: var(--panel-bg); font: 700 14px var(--mono); }
 
 /* --- new-cutter card, banner, unequip --------------------------------------------------------------------- */
 .top-button.strong { border-color: var(--strong); background: var(--strong); color: var(--strong-ink); }
@@ -375,7 +373,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .setting-row small { display: block; margin-top: 2px; color: var(--text-3); font-size: 11px; }
 
 .selected-dot.on { background: var(--text); }
-.shape-card.equipped .shape-name::before { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: currentColor; content: ""; }
 .shape-card { cursor: pointer; user-select: none; }
 @media (max-width: 700px) { .controlbar { gap: 12px; } }
 
@@ -392,3 +389,38 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .update-notes { max-height: 120px; margin: 0 0 8px; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--text-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; }
 #settingsButton.has-update { position: relative; }
 #settingsButton.has-update::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; }
+
+/* --- folders, rename, drag and drop, menu ----------------------------------------------------------------- */
+.shape-card .card-btn { position: absolute; z-index: 4; top: 4px; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-bg); color: var(--text); font-size: 12px; line-height: 1; opacity: 0; transition: opacity .12s; }
+.shape-card .card-btn.rename { left: 4px; }
+.shape-card .card-btn.more { left: 30px; }
+.shape-card:hover .card-btn, .shape-card .card-btn:focus-visible { opacity: 1; }
+.shape-card .card-btn:hover { border-color: var(--line-2); background: var(--sel); }
+.shape-card[draggable="true"] { cursor: grab; }
+.shape-card.dragging { opacity: .35; }
+.shape-card.drop-over .model-slot { outline: 2px dashed var(--strong); outline-offset: 3px; border-radius: 10px; }
+.text-button.drop-over { background: var(--strong); color: var(--strong-ink); }
+.name-edit { width: 100%; min-width: 0; padding: 2px 8px; border: 1px solid var(--strong); border-radius: 99px; background: var(--bg); color: var(--text); font: 13px var(--sans); text-align: center; outline: none; user-select: text; }
+.folder-bar { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; }
+.folder-bar[hidden] { display: none; }
+.folder-bar b { min-width: 0; max-width: 220px; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.folder-bar .name-edit { width: 200px; border-radius: var(--r); text-align: left; }
+.shape-card.folder-card .model-slot::after { display: none; }
+.folder-art { position: relative; display: block; width: 108px; height: 84px; margin: 28px 8px 0; border: 1.5px solid var(--line-2); border-radius: 3px 10px 10px 10px; background: var(--sel); }
+.folder-art::before { position: absolute; top: -9px; left: -1.5px; width: 44px; height: 9px; border: 1.5px solid var(--line-2); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--sel); content: ""; }
+.folder-grid { position: absolute; inset: 6px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
+.folder-grid img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.folder-count { position: absolute; right: 6px; bottom: 3px; z-index: 2; padding: 0 5px; border-radius: 99px; background: var(--strong); color: var(--strong-ink); font: 10px/16px var(--mono); }
+.shape-card.folder-card:hover .folder-art { border-color: var(--strong); }
+.shape-card.new-folder .model-slot { height: 84px; margin-top: 28px; border-radius: 10px; }
+.ctx-menu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--bg); box-shadow: 0 10px 28px #0009; }
+.ctx-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 2px; background: transparent; color: var(--text); font: 13px var(--sans); text-align: left; white-space: nowrap; }
+.ctx-menu button:hover { background: var(--strong); color: var(--strong-ink); }
+.ctx-menu button.danger { color: var(--danger); }
+.ctx-menu button.danger:hover { background: var(--danger); color: #000; }
+.ctx-menu hr { height: 1px; margin: 4px 0; border: 0; background: var(--line); }
+
+/* light theme: every cutter sits on a shadow so the pale metal never vanishes into the page */
+:root[data-theme="light"] .model-slot img { filter: drop-shadow(0 3px 3px rgba(0,0,0,.45)) drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+:root[data-theme="light"] .folder-grid img { filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)) drop-shadow(0 0 .5px rgba(0,0,0,.6)); }
+.setting-row small#saveDirPath { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

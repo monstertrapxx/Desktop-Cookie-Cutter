@@ -2,21 +2,46 @@ import {collection, outline} from './shapes.js'
 import {soften} from './soften.js'
 import {preview} from './metal.js'
 import * as designer from './designer.js'
+import * as files from './cutterfile.js'
+import * as org from './organize.js'
 
 const $ = id => document.getElementById(id)
 const api = window.desktop
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value))
 
-// Custom cutters are stored as their outline. (Older versions stored an SVG path, `d`, which still loads.)
-const custom = []
-for (const c of read('custom', [])) { try { custom.push({id: c.id, name: c.name, category: 'Custom', points: soften(c.points || outline(c.d))}) } catch {} }
-const saveCustom = () => write('custom', custom.map(({id, name, points}) => ({id, name, points})))
+// Your own cutters are stored as their outline (older versions stored an SVG path, `d`, which still loads), each with a `key`
+// that travels with it in .cutter files. Folders just list cutter ids. See organize.js for the rules.
+const lib = {fixed: collection, custom: [], folders: []}
+let needsSave = false
+for (const c of read('custom', [])) {
+  try {
+    if (!c.key) needsSave = true
+    lib.custom.push({id: c.id, key: c.key || files.makeKey(), name: c.name, category: 'Custom', points: soften(c.points || outline(c.d))})
+  } catch {}
+}
+lib.folders = read('folders', []).filter(f => f && typeof f.id === 'string').map(f => ({id: f.id, name: files.cleanName(f.name, 'Folder'), ids: Array.isArray(f.ids) ? f.ids.filter(x => typeof x === 'string') : []}))
+org.tidy(lib)
+const saveLibrary = () => {
+  try { write('custom', lib.custom.map(({id, key, name, points}) => ({id, key, name, points}))); write('folders', lib.folders); return true } catch { return false }
+}
+if (needsSave) saveLibrary()
+// Run a change to the library; if it cannot be kept (storage full) put everything back as it was.
+const snapshot = () => ({custom: lib.custom.map(c => ({...c})), folders: lib.folders.map(f => ({...f, ids: f.ids.slice()}))})
+const restore = s => { lib.custom = s.custom; lib.folders = s.folders }
+function commit(change) {
+  const before = snapshot()
+  try {
+    const value = change()
+    if (!saveLibrary()) throw Error('Not enough storage left to keep that')
+    return {ok: true, value}
+  } catch (e) { restore(before); status(e.message || 'That could not be saved', true); return {ok: false} }
+}
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false
+let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, appVersion = ''
 const thumbs = new Map()
 
-const items = () => [...collection, ...custom]
+const items = () => [...collection, ...lib.custom]
 const current = () => items().find(x => x.id === selectedId) || items()[0]
 const thumb = item => { if (!thumbs.has(item.id)) thumbs.set(item.id, preview(item.points, 280)); return thumbs.get(item.id) }
 const payload = item => ({name: item.name, points: item.points})
@@ -30,53 +55,259 @@ function status(text, error = false) {
   status.timer = setTimeout(() => el.classList.remove('visible'), 2600)
 }
 
-function renderGallery() {
-  const list = items().filter(x => category === 'All' || x.category === category)
-  $('shapeCount').textContent = list.length
-  const track = $('galleryTrack')
-  track.replaceChildren()
-  if (category === 'All' || category === 'Custom') {
-    const make = document.createElement('div')
-    make.className = 'shape-card new-card'
-    make.innerHTML = '<span class="model-slot"><span aria-hidden="true">＋</span></span><span class="shape-name">New cutter</span>'
-    make.title = 'Make your own cutter from a picture'
-    make.addEventListener('click', () => $('importFile').click())
-    track.append(make)
-  }
-  if (!list.length && category !== 'Custom') {
-    const empty = document.createElement('div')
-    empty.className = 'empty-state'
-    empty.textContent = category === 'Custom' ? 'No custom cutters yet.' : 'No cutters here.'
-    track.append(empty)
-    return
-  }
-  for (const item of list) {
-    const fav = favorites.includes(item.id)
-    const card = document.createElement('div')
-    card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
-    card.dataset.id = item.id
-    card.innerHTML = '<span class="model-slot"><img alt="" draggable="false"></span><span class="shape-name"></span><button class="favorite-toggle"></button>'
-    card.querySelector('img').src = thumb(item)
-    card.querySelector('.shape-name').textContent = item.name
-    const star = card.querySelector('.favorite-toggle')
-    star.classList.toggle('active', fav)
-    star.textContent = fav ? '★' : '☆'
-    star.setAttribute('aria-label', fav ? 'Remove favorite' : 'Add favorite')
-    star.addEventListener('click', e => { e.stopPropagation(); toggleFavorite(item.id) })
-    card.addEventListener('click', e => {
-      if (e.detail < 2) card._wasOn = cutterOn && selectedId === item.id     // what it was before this click pair
-      select(item.id)
-    })
-    card.addEventListener('dblclick', () => card._wasOn ? api.send('hide') : equip(item))
-    if (item.category === 'Custom') {
-      const x = document.createElement('button')
-      x.className = 'remove-custom'; x.textContent = '×'; x.title = 'Delete this cutter'
-      x.addEventListener('click', e => { e.stopPropagation(); removeCustom(item.id) })
-      card.append(x)
-    }
-    track.append(card)
-  }
+// --- the gallery: cutters, folders, drag and drop, rename ----------------------------------------------------
+
+let dragging = null                                   // {type: 'cutter' | 'folder', id} while a card is being dragged
+function dropTarget(el, accept, onDrop) {
+  el.addEventListener('dragover', e => { if (!dragging || !accept(dragging)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop-over') })
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-over') })
+  el.addEventListener('drop', e => {
+    if (!dragging || !accept(dragging)) return
+    e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-over')
+    const d = dragging; dragging = null
+    onDrop(d)
+  })
 }
+function dragSource(el, type, id) {
+  el.draggable = true
+  el.addEventListener('dragstart', e => { dragging = {type, id}; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); el.classList.add('dragging') })
+  el.addEventListener('dragend', () => { dragging = null; el.classList.remove('dragging'); document.querySelectorAll('.drop-over').forEach(x => x.classList.remove('drop-over')) })
+}
+const arrange = change => { if (commit(change).ok) { renderGallery(); renderFavorites() } }
+
+function newCard(glyph, label, title, run, extra = '') {
+  const card = document.createElement('div')
+  card.className = 'shape-card new-card ' + extra
+  card.innerHTML = '<span class="model-slot"><span aria-hidden="true"></span></span><span class="shape-name"></span>'
+  card.querySelector('.model-slot span').textContent = glyph
+  card.querySelector('.shape-name').textContent = label
+  card.title = title
+  card.addEventListener('click', run)
+  return card
+}
+
+function cardButton(kind, text, title, run) {
+  const b = document.createElement('button')
+  b.className = 'card-btn ' + kind; b.textContent = text; b.title = title; b.setAttribute('aria-label', title)
+  b.draggable = false
+  b.addEventListener('click', e => { e.stopPropagation(); run(e) })
+  b.addEventListener('dblclick', e => e.stopPropagation())
+  return b
+}
+
+// Turn a card's name into a text box. Enter or clicking away keeps it, Esc cancels.
+function editName(label, value, keep) {
+  const input = document.createElement('input')
+  input.className = 'name-edit'; input.value = value; input.maxLength = files.LIMITS.name; input.spellcheck = false
+  label.replaceChildren(input)
+  input.focus(); input.select()
+  let done = false
+  const finish = ok => { if (done) return; done = true; if (ok) keep(input.value); renderGallery() }
+  input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false) })
+  input.addEventListener('blur', () => finish(true))
+  for (const t of ['click', 'dblclick', 'mousedown', 'dragstart']) input.addEventListener(t, e => e.stopPropagation())
+}
+
+function renameCutter(id) {
+  const card = document.querySelector(`.shape-card[data-id="${CSS.escape(id)}"]`), item = lib.custom.find(c => c.id === id)
+  if (!card || !item) return
+  card.scrollIntoView({inline: 'nearest', block: 'nearest'})
+  editName(card.querySelector('.shape-name'), item.name, text => {
+    if (!commit(() => org.renameCutter(lib, id, text)).ok) return
+    const now = lib.custom.find(c => c.id === id)
+    if (id === selectedId && now) { $('selectedName').textContent = now.name; api.send('name', now.name) }
+    renderFavorites()
+  })
+}
+function renameFolder(id) {
+  const card = document.querySelector(`.shape-card[data-folder="${CSS.escape(id)}"]`), folder = lib.folders.find(f => f.id === id)
+  if (!folder) return
+  if (!card) { const t = $('folderTitle'); editName(t, folder.name, text => { commit(() => org.renameFolder(lib, id, text)) }); return }
+  card.scrollIntoView({inline: 'nearest', block: 'nearest'})
+  editName(card.querySelector('.shape-name'), folder.name, text => { commit(() => org.renameFolder(lib, id, text)) })
+}
+
+function cutterCard(item) {
+  const fav = favorites.includes(item.id), mine = item.category === 'Custom'
+  const card = document.createElement('div')
+  card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
+  card.dataset.id = item.id
+  card.innerHTML = '<span class="model-slot"><img alt="" draggable="false"></span><span class="shape-name"></span><button class="favorite-toggle"></button>'
+  card.querySelector('img').src = thumb(item)
+  card.querySelector('.shape-name').textContent = item.name
+  const star = card.querySelector('.favorite-toggle')
+  star.classList.toggle('active', fav)
+  star.textContent = fav ? '★' : '☆'
+  star.setAttribute('aria-label', fav ? 'Remove favorite' : 'Add favorite')
+  star.addEventListener('click', e => { e.stopPropagation(); toggleFavorite(item.id) })
+  card.addEventListener('click', e => {
+    if (e.detail < 2) card._wasOn = cutterOn && selectedId === item.id     // what it was before this click pair
+    select(item.id)
+  })
+  card.addEventListener('dblclick', () => card._wasOn ? api.send('hide') : equip(item))
+  if (mine) {
+    card.append(cardButton('rename', '✎', 'Rename', () => renameCutter(item.id)), cardButton('more', '⋯', 'More', e => { const r = e.currentTarget.getBoundingClientRect(); cutterMenu(item, r.left, r.bottom + 2) }))
+    card.addEventListener('contextmenu', e => { e.preventDefault(); cutterMenu(item, e.clientX, e.clientY) })
+    dragSource(card, 'cutter', item.id)
+    dropTarget(card, d => d.type === 'cutter' && d.id !== item.id, d => arrange(() => org.place(lib, d.id, {folder: org.folderOf(lib, item.id)?.id ?? null, before: item.id})))
+  }
+  return card
+}
+
+function folderCard(folder) {
+  const cutters = org.inside(lib, folder)
+  const card = document.createElement('div')
+  card.className = 'shape-card folder-card'
+  card.dataset.folder = folder.id
+  card.innerHTML = '<span class="model-slot"><span class="folder-art"><span class="folder-grid"></span><span class="folder-count"></span></span></span><span class="shape-name"></span>'
+  card.querySelector('.shape-name').textContent = folder.name
+  card.querySelector('.folder-count').textContent = cutters.length
+  const grid = card.querySelector('.folder-grid')
+  for (const c of cutters.slice(0, 4)) { const img = document.createElement('img'); img.alt = ''; img.draggable = false; img.src = thumb(c); grid.append(img) }
+  card.title = 'Open this folder'
+  card.addEventListener('click', () => openFolder(folder.id))
+  card.append(cardButton('rename', '✎', 'Rename folder', () => renameFolder(folder.id)), cardButton('more', '⋯', 'More', e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(folder, r.left, r.bottom + 2) }))
+  card.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(folder, e.clientX, e.clientY) })
+  dragSource(card, 'folder', folder.id)
+  dropTarget(card, d => d.type === 'cutter' || (d.type === 'folder' && d.id !== folder.id),
+    d => arrange(() => d.type === 'cutter' ? org.place(lib, d.id, {folder: folder.id}) : org.placeFolder(lib, d.id, folder.id)))
+  return card
+}
+
+function openFolder(id) {
+  openFolderId = id
+  renderGallery()
+  $('galleryViewport').scrollLeft = 0
+}
+function closeFolder() { openFolderId = null; renderGallery() }
+
+function newFolder(withCutter = null) {
+  const r = commit(() => { const f = org.addFolder(lib); if (withCutter) org.place(lib, withCutter, {folder: f.id}); return f })
+  if (!r.ok) return
+  if (withCutter) { renderGallery(); renderFavorites(); status('Moved into "' + r.value.name + '"'); return }
+  renderGallery()
+  renameFolder(r.value.id)
+}
+
+function renderGallery() {
+  const open = openFolderId ? lib.folders.find(f => f.id === openFolderId) : null
+  if (openFolderId && !open) openFolderId = null
+  $('folderBar').hidden = !open
+  document.querySelector('.collection-note').hidden = Boolean(open)
+  if (open) $('folderTitle').textContent = open.name
+  const viewport = $('galleryViewport'), keep = viewport.scrollLeft, track = $('galleryTrack')
+  track.replaceChildren()
+  const mineHere = open || category === 'All' || category === 'Custom'
+  if (mineHere) track.append(newCard('＋', 'New cutter', 'Make your own cutter from a picture', () => $('importFile').click()))
+  if (!open && mineHere) {
+    track.append(newCard('＋', 'New folder', 'Make a folder to keep cutters together. Drag cutters onto it.', () => newFolder(), 'new-folder'))
+    for (const f of lib.folders) track.append(folderCard(f))
+  }
+  let list
+  if (open) list = org.inside(lib, open)
+  else if (category === 'Basic') list = collection
+  else if (category === 'Custom') list = org.loose(lib)
+  else list = [...collection, ...org.loose(lib)]
+  for (const item of list) track.append(cutterCard(item))
+  if (open && !list.length) { const hint = document.createElement('div'); hint.className = 'empty-state'; hint.textContent = 'Empty. Drag cutters here, or make a new one.'; track.append(hint) }
+  $('shapeCount').textContent = open ? list.length : category === 'Basic' ? collection.length : category === 'Custom' ? lib.custom.length : items().length
+  viewport.scrollLeft = keep
+}
+
+// --- right-click menu ---------------------------------------------------------------------------------------
+function closeMenu() { document.getElementById('ctxMenu')?.remove(); window.removeEventListener('pointerdown', menuAway, true) }
+function menuAway(e) { if (!e.target.closest?.('#ctxMenu')) closeMenu() }
+function openMenu(x, y, entries) {
+  closeMenu()
+  const menu = document.createElement('div')
+  menu.id = 'ctxMenu'; menu.className = 'ctx-menu'
+  for (const e of entries) {
+    if (e === '-') { menu.append(document.createElement('hr')); continue }
+    const b = document.createElement('button')
+    b.textContent = e.label; if (e.danger) b.className = 'danger'
+    b.addEventListener('click', () => { closeMenu(); e.run() })
+    menu.append(b)
+  }
+  document.body.append(menu)
+  menu.style.maxHeight = (innerHeight - 12) + 'px'
+  menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + 'px'
+  menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + 'px'
+  setTimeout(() => window.addEventListener('pointerdown', menuAway, true), 0)
+}
+function cutterMenu(item, x, y) {
+  const here = org.folderOf(lib, item.id)
+  const entries = [
+    {label: 'Rename', run: () => renameCutter(item.id)},
+    {label: 'Share as a .cutter file…', run: () => share(item.name, [item], [])},
+    '-'
+  ]
+  for (const f of lib.folders) if (f !== here) entries.push({label: 'Move to “' + f.name + '”', run: () => arrange(() => org.place(lib, item.id, {folder: f.id}))})
+  entries.push({label: 'Move to a new folder', run: () => newFolder(item.id)})
+  if (here) entries.push({label: 'Take out of “' + here.name + '”', run: () => arrange(() => org.place(lib, item.id, {folder: null}))})
+  entries.push({label: favorites.includes(item.id) ? 'Remove from favorites' : 'Add to favorites', run: () => toggleFavorite(item.id)}, '-', {label: 'Delete', danger: true, run: () => removeCustom(item.id)})
+  openMenu(x, y, entries)
+}
+function folderMenu(folder, x, y) {
+  openMenu(x, y, [
+    {label: 'Open', run: () => openFolder(folder.id)},
+    {label: 'Rename', run: () => renameFolder(folder.id)},
+    {label: 'Share this pack as a .cutter file…', run: () => shareFolder(folder)},
+    '-',
+    {label: 'Delete folder', danger: true, run: () => removeFolderAsk(folder)}
+  ])
+}
+function removeFolderAsk(folder) {
+  const n = folder.ids.length
+  if (!confirm(`Delete the folder "${folder.name}"?` + (n ? ` The ${n} cutter${n === 1 ? '' : 's'} inside stay in your list.` : ''))) return
+  if (openFolderId === folder.id) openFolderId = null
+  arrange(() => org.removeFolder(lib, folder.id))
+}
+
+// --- sharing .cutter files ----------------------------------------------------------------------------------
+async function share(name, cutters, folders) {
+  if (!cutters.length && !folders.some(f => f.cutters.length)) { status('Nothing to share yet', true); return }
+  try {
+    const text = files.stringify(files.build({name, cutters, folders, app: appVersion}))
+    const r = await api.invoke('cutter:save', {name, text})
+    if (r?.ok) status('Saved ' + r.name + '. Send it to a friend; they add it with Open .cutter or by dropping it on the window.')
+    else if (r?.error) status(r.error, true)
+  } catch (e) { status('Could not save that file', true) }
+}
+const shareFolder = folder => share(folder.name, [], [{name: folder.name, cutters: org.inside(lib, folder)}])
+const shareAll = () => share('My cutters', org.loose(lib), lib.folders.map(f => ({name: f.name, cutters: org.inside(lib, f)})))
+
+function importText(text, label) {
+  let parsed
+  try { parsed = files.parse(text) } catch (e) { return {error: label + ': ' + e.message} }
+  const before = snapshot()
+  try {
+    const r = org.merge(lib, parsed, c => ({key: c.key, name: c.name, category: 'Custom', points: soften(c.points)}))
+    if (!saveLibrary()) throw Error('storage')
+    return {...r, skipped: parsed.skipped}
+  } catch (e) { restore(before); return {error: label + ': ' + (e.message === 'storage' ? 'Not enough storage left for that pack' : 'That file could not be read')} }
+}
+function importMany(list) {
+  if (!list?.length) return
+  const sum = {added: 0, had: 0, folders: 0, skipped: 0}, errors = []
+  for (const f of list) {
+    if (f.error) { errors.push(f.name + ': ' + f.error); continue }
+    const r = importText(f.text, f.name)
+    if (r.error) errors.push(r.error); else for (const k of Object.keys(sum)) sum[k] += r[k] || 0
+  }
+  if (sum.added) {
+    openFolderId = null; category = 'Custom'
+    document.querySelectorAll('.category').forEach(b => b.classList.toggle('active', b.dataset.category === category))
+    setView('cutters'); renderGallery(); renderFavorites()
+  }
+  const bits = []
+  if (sum.added) bits.push(`Added ${sum.added} cutter${sum.added === 1 ? '' : 's'}` + (sum.folders ? ` and ${sum.folders} folder${sum.folders === 1 ? '' : 's'}` : ''))
+  else if (sum.had) bits.push('You already have everything in that file')
+  if (sum.added && sum.had) bits.push(`${sum.had} already here`)
+  if (sum.skipped) bits.push(`${sum.skipped} could not be read`)
+  if (errors.length) bits.push(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : ''))
+  status(bits.join('. ') || 'Nothing to add', Boolean(errors.length) && !sum.added)
+}
+async function openCutterFiles() { importMany(await api.invoke('cutter:open')) }
 
 function select(id) {
   selectedId = id
@@ -189,9 +420,9 @@ function renderFavorites() {
 // --- import -----------------------------------------------------------------------------------------------
 
 function removeCustom(id) {
-  const i = custom.findIndex(c => c.id === id)
-  if (i < 0 || !confirm(`Delete "${custom[i].name}"?`)) return
-  custom.splice(i, 1); saveCustom()
+  const item = lib.custom.find(c => c.id === id)
+  if (!item || !confirm(`Delete "${item.name}"?`)) return
+  if (!commit(() => org.removeCutter(lib, id)).ok) return
   favorites = favorites.filter(f => f !== id); write('favorites', favorites)
   if (selectedId === id) select('heart')
   renderGallery(); renderFavorites()
@@ -205,15 +436,17 @@ async function startDesigner(file) {
       shown: on => api.send('designer', on),
       choose: () => $('importFile').click(),
       add: ({name, points}) => {
-        while (items().some(i => i.name === name)) name += ' copy'
-        const item = {id: 'custom-' + Date.now(), name, category: 'Custom', points}
-        try { custom.push(item); saveCustom() } catch { custom.pop(); status('Not enough storage left to keep this cutter', true); return }
+        const item = {id: org.makeId(), key: files.makeKey(), name: org.unique(items().map(i => i.name), files.cleanName(name)), category: 'Custom', points}
+        const into = openFolderId && lib.folders.some(f => f.id === openFolderId) ? openFolderId : null
+        if (!commit(() => { lib.custom.push(item); if (into) org.place(lib, item.id, {folder: into}) }).ok) return
         designer.close()
-        category = 'Custom'
-        document.querySelectorAll('.category').forEach(b => b.classList.toggle('active', b.dataset.category === category))
+        if (!into) {
+          category = 'Custom'
+          document.querySelectorAll('.category').forEach(b => b.classList.toggle('active', b.dataset.category === category))
+        }
         setView('cutters'); renderGallery(); equip(item)
         $('galleryViewport').scrollLeft = 1e6
-        status('Added ' + name)
+        status('Added ' + item.name)
       }
     })
   } catch (e) { status(e.message || 'That picture could not be opened', true) }
@@ -228,7 +461,7 @@ function setTheme(theme) {
   document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.theme === next))
 }
 async function showPermission() {
-  if (api.platform !== 'darwin') { $('permissionStatus').textContent = 'Managed by your system'; return }
+  if (api.platform !== 'darwin') { $('permissionStatus').textContent = 'Windows does not ask for this: nothing to allow'; return }
   const labels = {granted: 'Allowed', denied: 'Not allowed', restricted: 'Restricted', 'not-determined': 'Not asked yet'}
   const value = await api.invoke('permission')
   $('permissionStatus').textContent = labels[value] || 'Unknown'
@@ -240,9 +473,6 @@ function markEquipped() {
 function showCutterState(on) {
   cutterOn = on
   markEquipped()
-  $('cutterState').classList.toggle('on', on)
-  $('cutterState').lastElementChild.textContent = on ? 'On screen' : 'Hidden'
-  $('hideCutter').disabled = !on
   $('unequipButton').hidden = !on
 }
 function setAuto(on) {
@@ -289,23 +519,18 @@ async function checkPermission() {
   if (permission !== 'granted') { permissionStep = 'idle'; renderBanner() }
 }
 
-function setKeepVisible(on) {
-  localStorage.setItem('keepVisible', String(on))
-  $('keepVisible').setAttribute('aria-pressed', String(on))
-  api.send('keep-visible', on)
-}
-async function initKeepVisible() {
+// While a capture is taken the cutter stays on screen where it is (the app hides it from the screenshot itself), so there is nothing to set.
+async function initCapture() {
   const info = await api.invoke('capture:info')
-  if (!info?.canHide) { $('keepVisibleRow').hidden = true; return }
-  const saved = localStorage.getItem('keepVisible')
-  setKeepVisible(saved === null ? true : saved === 'true')
+  if (info?.canHide) api.send('keep-visible', true)
 }
+async function showSaveDir() { $('saveDirPath').textContent = await api.invoke('savedir:get') }
 
 // --- wiring -----------------------------------------------------------------------------------------------
 
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)))
 document.querySelectorAll('.category').forEach(b => b.addEventListener('click', () => {
-  category = b.dataset.category
+  category = b.dataset.category; openFolderId = null
   document.querySelectorAll('.category').forEach(x => x.classList.toggle('active', x === b))
   renderGallery()
 }))
@@ -316,11 +541,24 @@ $('rotateLeft').onclick = () => turn(-15)
 $('rotateRight').onclick = () => turn(15)
 $('captureButton').onclick = () => api.send('capture')
 $('importButton').onclick = () => $('importFile').click()
+$('openCutterFile').onclick = openCutterFiles
+$('shareAll').onclick = shareAll
+$('folderBack').onclick = closeFolder
+dropTarget($('folderBack'), d => d.type === 'cutter', d => arrange(() => org.place(lib, d.id, {folder: null})))
+$('folderRename').onclick = () => renameFolder(openFolderId)
+$('folderShare').onclick = () => { const f = lib.folders.find(x => x.id === openFolderId); if (f) shareFolder(f) }
 $('importFile').onchange = e => { startDesigner(e.target.files[0]); e.target.value = '' }
 designer.init()
 for (const t of ['dragenter', 'dragover']) window.addEventListener(t, e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); $('window').classList.add('drop-target') } })
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('window').classList.remove('drop-target') })
-window.addEventListener('drop', e => { e.preventDefault(); $('window').classList.remove('drop-target'); startDesigner(e.dataTransfer?.files?.[0]) })
+window.addEventListener('drop', async e => {
+  e.preventDefault(); $('window').classList.remove('drop-target')
+  const dropped = [...(e.dataTransfer?.files || [])]
+  if (!dropped.length) return
+  const packs = dropped.filter(f => /\.cutter$/i.test(f.name))
+  if (packs.length) importMany(await Promise.all(packs.slice(0, 20).map(async f => f.size > files.LIMITS.file ? {name: f.name, error: 'That file is too big'} : {name: f.name, text: await f.text()})))
+  else startDesigner(dropped[0])
+})
 $('settingsButton').onclick = () => {
   $('settingsView').hidden = false
   for (const v of ['cutters', 'recent', 'favorites']) $(v + 'View').hidden = true
@@ -328,7 +566,7 @@ $('settingsButton').onclick = () => {
   showPermission()
 }
 document.querySelectorAll('#theme button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)))
-$('keepVisible').onclick = () => setKeepVisible($('keepVisible').getAttribute('aria-pressed') !== 'true')
+$('chooseSaveDir').onclick = async () => { const dir = await api.invoke('savedir:choose'); if (dir) { $('saveDirPath').textContent = dir; status('Captures will be saved to ' + dir) } }
 $('autoSave').onclick = () => setAuto($('autoSave').getAttribute('aria-pressed') !== 'true')
 // --- updates ---
 const updateLabel = u => ({
@@ -347,14 +585,21 @@ function showUpdate(u) {
 $('checkUpdate').onclick = async () => showUpdate(await api.invoke('update:check'))
 $('applyUpdate').onclick = async () => showUpdate(await api.invoke('update:apply'))
 api.invoke('update:state').then(showUpdate)
-$('hideCutter').onclick = () => api.send('hide')
 $('unequipButton').onclick = () => api.send('hide')
-$('openPermissionSettings').onclick = async () => { permissionStep = 'waiting'; renderBanner(); await api.invoke('permission:request'); watchPermission() }
+$('openPermissionSettings').onclick = async () => {
+  if (api.platform !== 'darwin') { api.invoke('permission:open'); return }
+  permissionStep = 'waiting'; renderBanner(); await api.invoke('permission:request'); watchPermission()
+}
 $('minimizeWindow').onclick = () => api.send('min')
 $('closeWindow').onclick = () => api.send('quit')
 $('clearHistory').onclick = async () => { await api.invoke('history:clear'); renderHistory() }
 window.addEventListener('focus', () => { if (!$('settingsView').hidden) showPermission() })
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide') })
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('ctxMenu')) { closeMenu(); return }
+  if (e.key === 'F2' && view === 'cutters' && $('designer').hidden) { const c = lib.custom.find(x => x.id === selectedId); if (c) renameCutter(c.id); return }
+  if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide')
+})
+api.invoke('about').then(a => { appVersion = a?.version || '' }).catch(() => {})
 
 api.listen((type, data) => {
   if (type === 'adjust') { putSize(data.size); angle = data.angle; adjust(false) }
@@ -366,11 +611,11 @@ api.listen((type, data) => {
   if (type === 'permission-needed') { permissionStep = 'idle'; permission = 'denied'; renderBanner(); status('Allow screen capture first (bar at the top)', true) }
 })
 
-if (api.platform !== 'darwin') { $('openPermissionSettings').hidden = true; $('macPermissionHelp').hidden = true }
+if (api.platform !== 'darwin') { $('macPermissionHelp').hidden = true; $('openPermissionSettings').textContent = 'Open privacy settings' }
 $('shortcutLabel').textContent = api.shortcut
 setTheme(localStorage.getItem('theme') || 'dark')
 setAuto(localStorage.getItem('auto') === 'true')
-initKeepVisible()
+initCapture(); showSaveDir()
 showCutterState(false)
 checkPermission()
 adjust(false)
