@@ -213,3 +213,35 @@ test('importing the same pack twice adds it once, and fills an existing folder o
   assert.equal(lib.folders.length, 1); assert.equal(lib.folders[0].ids.length, 3)
   assert.ok(new Set(lib.custom.map(c => c.name)).size === lib.custom.length, 'names stay unique ("Cat", "Cat 2")')
 })
+
+// An update installed by a copy that is itself running from the program folder (a downloaded update) must become a new
+// program version recorded in current.json. Writing it over the running copy's own folder made the app fall back to the original install.
+test('updating from a downloaded update installs a new program version', async () => {
+  const http = require('node:http'), crypto = require('node:crypto'), os = require('node:os'), path = require('node:path'), fs = require('node:fs')
+  const {zipSync, strToU8} = require('fflate')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dcc-up-')), program = path.join(root, 'program'), running = path.join(program, '1.0.0')
+  fs.mkdirSync(running, {recursive: true})
+  fs.writeFileSync(path.join(running, 'package.json'), '{"name":"desktop-cookie-cutter","version":"1.0.0"}')
+  fs.writeFileSync(path.join(program, 'current.json'), JSON.stringify({version: '1.0.0', tries: 0}))
+  const zip = Buffer.from(zipSync({'main.js': strToU8('//new'), 'package.json': strToU8('{"name":"desktop-cookie-cutter","version":"1.1.0"}')}))
+  const {publicKey, privateKey} = crypto.generateKeyPairSync('ed25519')
+  const sha = crypto.createHash('sha256').update(zip).digest('hex')
+  const sig = {version: '1.1.0', sha256: sha, sig: crypto.sign(null, Buffer.from('desktop-cookie-cutter-update\n1.1.0\n' + sha), privateKey).toString('base64')}
+  const server = http.createServer((req, res) => {
+    if (req.url === '/update.json') res.end(JSON.stringify({version: '1.1.0', zip: base + '/u.zip', sig: base + '/u.sig'}))
+    else if (req.url === '/u.zip') res.end(zip)
+    else res.end(JSON.stringify(sig))
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const base = 'http://127.0.0.1:' + server.address().port
+  try {
+    const up = require('./updater').create({appDir: running, currentVersion: '1.0.0', manifestUrl: base + '/update.json', packaged: false, overlayDir: program,
+      allowHttp: true, publicKey: publicKey.export({type: 'spki', format: 'der'}).toString('base64')})
+    await up.check()
+    const state = await up.apply()
+    assert.equal(state.status, 'ready', state.error)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(program, 'current.json'), 'utf8')).version, '1.1.0')
+    assert.ok(fs.existsSync(path.join(program, '1.1.0', 'main.js')))
+    assert.equal(JSON.parse(fs.readFileSync(path.join(running, 'package.json'), 'utf8')).version, '1.0.0')     // the running copy was not overwritten
+  } finally { server.close(); fs.rmSync(root, {recursive: true, force: true}) }
+})

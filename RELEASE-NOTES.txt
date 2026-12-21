@@ -1,5 +1,6 @@
-Desktop Cookie Cutter 2.2.14
+Desktop Cookie Cutter 2.2.15
 
+- Updates: fixed updating from a downloaded update. It used to be written over the running copy instead of being installed as a new version, so the app restarted on the originally installed version and a second update click was needed.
 - Updates: a downloaded update is now counted as working the moment the app starts, so opening and closing the app quickly can no longer make it fall back to the originally installed version. Hovering Settings > Updates shows which copy of the app is running.
 - The Recent tab is now "Recent Captures" and shows the captures as a grid of cards that wraps and scrolls down, instead of one long row.
 - Fixed the selected tab turning dark with unreadable text while the mouse is over it.

@@ -221,7 +221,7 @@ const UPDATE_REPO = (() => { const r = String((PKG.cookieCutter && PKG.cookieCut
 const upd = require('./updater').create({
   appDir: __dirname, currentVersion: PKG.version || app.getVersion(), repo: UPDATE_REPO,
   publicKey: String((PKG.cookieCutter && PKG.cookieCutter.updateKey) || ''), overlayDir: path.join(app.getPath('userData'), 'program'),
-  packaged: app.isPackaged && /\.asar/i.test(__dirname), log: (...a) => dbg(...a),
+  packaged: app.isPackaged, log: (...a) => dbg(...a),
   openExternal: u => { if (/^https:\/\//i.test(u)) shell.openExternal(u) },
   relaunch: () => { app.releaseSingleInstanceLock(); app.relaunch(); app.exit(0) }
 })

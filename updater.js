@@ -225,7 +225,10 @@ function create(opts) {
       if (!packaged || overlayDir) {
         const zip = pickZip(assets);
         const sigA = zip && assets.find((a) => a.name === zip.name + '.sig');
-        if (zip) { await installZip(zip, sigA, !!packaged); return { ...state }; }
+        // A downloaded update runs from the program folder, where the app no longer looks "packaged". It must still install as a new
+        // program version (and be recorded in current.json), never be written over the files it is running from.
+        const runningFromProgramFolder = Boolean(overlayDir) && path.resolve(appDir).startsWith(path.resolve(overlayDir) + path.sep);
+        if (zip) { await installZip(zip, sigA, !!packaged || runningFromProgramFolder); return { ...state }; }
         // no update zip on this release: send the person to the release page instead
         openExternal(state.url); set({ status: 'available', error: 'This release has no update file, so its page was opened instead.' });
         return { ...state };
