@@ -1,4 +1,5 @@
 import {soften} from './soften.js'
+import bunny from './bunny.js'
 import horse from './horse.js'
 
 // Cutter outlines. Every shape is one closed path; outline() turns it into 800 points,
@@ -38,5 +39,6 @@ export function outline(d) {
 
 export const collection = [
   ...library.map(([id, name, category]) => ({id, name, category, points: soften(outline(paths[id]))})),
+  {id: 'bunny', name: 'Bunny', category: 'Basic', points: bunny},
   {id: 'horse', name: 'Horse', category: 'Basic', points: horse}
 ]

@@ -537,7 +537,7 @@ app.on('will-quit', () => { globalShortcut.unregisterAll(); try { markGood() } c
 // When run from source (npm start / start.command) the app watches its own files: change a window's code or
 // styles and that window reloads, change the main-process code and the whole app restarts. Nothing to press.
 if (!app.isPackaged) {
-  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'horse.js', 'soften.js', 'cutterfile.js', 'organize.js'])
+  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js', 'bunny.js', 'horse.js', 'soften.js', 'cutterfile.js', 'organize.js'])
   const overlayFiles = new Set(['overlay.html', 'overlay.js', 'scene.js', 'stamp.js'])
   const restartFiles = new Set(['main.js', 'capture.js', 'preload.js', 'package.json'])
   let pending = new Set(), timer
