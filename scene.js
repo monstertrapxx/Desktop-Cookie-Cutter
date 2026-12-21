@@ -10,6 +10,7 @@ export function createScene(stageCanvas, cutterCanvas) {
   let W = 1, dpr = 1, size = 300, angle = 0, points = null, image = null, rect = null
 
   function layout(width, ratio = 1) {
+    if (Math.max(1, width) === W && ratio === dpr && stageCanvas.width) return     // resizing a canvas clears it: only when needed
     W = Math.max(1, width); dpr = ratio
     stageCanvas.width = stageCanvas.height = Math.round(W * dpr)
   }
@@ -96,6 +97,8 @@ export function createScene(stageCanvas, cutterCanvas) {
     g.lineJoin = 'round'
     g.filter = `blur(${blur}px)`
     const steps = ring ? 5 : 1
+    // the shadow of the wall falls outside the cutter only: its inside stays perfectly clear
+    if (ring) { const o = new Path2D(); o.rect(-W, -W, 3 * W, 3 * W); o.addPath(outline()); g.clip(o, 'evenodd') }
     for (let k = 0; k < steps; k++) {
       const at = steps === 1 ? 1 : k / (steps - 1)
       g.save()
@@ -123,7 +126,6 @@ export function createScene(stageCanvas, cutterCanvas) {
     if (f.ripple >= 0) ripple(f.ripple)
     if (f.sunk > 0) contact(f.sunk)
     shadow(f.cutter.lift, f.shadow, true)
-    if (ready && f.piece.visible) shadow(f.piece.lift, f.piece.alpha, false)
     view.draw({pixels: Math.round(W * dpr), span: span(), angle, lift: f.cutter.lift, alpha: f.cutter.alpha, piece: ready && f.piece.visible ? {...f.piece, shade: f.pieceShade} : null})
   }
 

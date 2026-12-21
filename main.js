@@ -4,9 +4,20 @@ const path = require('node:path')
 const {createCanvas} = require('@napi-rs/canvas')
 const {capture, contour} = require('./capture')
 
-const REACH = 1                  // the cutter window reaches this many cutter-sizes from its centre (SPAN.overlay in metal.js is twice this)
+// How far the top rim of the cutter appears to stand above its cutting edge on screen, in cutter sizes. It comes straight from
+// the camera settings in metal.js, so the two can never drift apart.
+const LEAN = (() => {
+  try {
+    const src = fs.readFileSync(path.join(__dirname, 'metal.js'), 'utf8')
+    const num = re => Number(src.match(re)[1])
+    const tilt = num(/VIEW = \{[^}]*tilt: ([\d.]+)/), fov = num(/VIEW = \{fov: ([\d.]+)/), height = num(/WALL = \{height: ([\d.]+)/), span = num(/SPAN = \{overlay: ([\d.]+)/)
+    const D = span / (2 * Math.tan(fov / 2 * Math.PI / 180))
+    return Math.tan(tilt * Math.PI / 180) * D * height / (D - height)
+  } catch { return .1 }
+})()
+const REACH = 1                  // the cutter's canvases reach this many cutter-sizes from its centre (SPAN.overlay in metal.js is twice this)
 const state = {size: 320, angle: 0}
-let library, overlay, ready = false, active = false, busy = false, auto = false, drag, shape, interactive = false
+let library, overlay, ready = false, active = false, busy = false, auto = false, drag, shape, interactive = false, box = 0, pressed = false
 const waiting = new Map()
 const hit = createCanvas(1, 1).getContext('2d')
 const send = (win, type, data) => { if (win && !win.isDestroyed()) win.webContents.send('update', type, data) }
@@ -22,18 +33,38 @@ let hideFromCapture = canHide
 
 // --- the desktop cutter ----------------------------------------------------------------------------
 
+// The cutter is drawn on canvases a little larger than it needs, and they are only re-made when the cutter outgrows
+// them (or shrinks to a lot less than them), not on every step of the size slider. Everything is drawn at the exact size.
+function windowWidth() {
+  const need = 2 * Math.round(state.size * REACH)
+  if (!box || need > box || box > need * 3) box = 2 * Math.round(need * 1.5 / 2)
+  return box
+}
+
+// The cutter window is simply the whole display it is on: it never moves or resizes while the cutter is dragged or scaled
+// (that was what flashed and warped). The cutter is drawn on canvases that are slid about inside it, and the picture
+// reports back where its own window really is, so what is drawn and what is captured always come from the same numbers.
 function place() {
-  const width = 2 * Math.round(state.size * REACH)
-  overlay.setBounds({width, height: width, x: Math.round(state.x - width / 2), y: Math.round(state.y - width / 2)})
-  const b = overlay.getBounds()
-  state.x = b.x + b.width / 2; state.y = b.y + b.height / 2
-  shape = contour(state)
+  windowWidth()
+  state.x = Math.round(state.x); state.y = Math.round(state.y)
+  const d = screen.getDisplayNearestPoint({x: state.x, y: state.y}).bounds, b = overlay.getBounds()
+  const moved = b.x !== d.x || b.y !== d.y || b.width !== d.width || b.height !== d.height
+  if (moved) overlay.setBounds({x: d.x, y: d.y, width: d.width, height: d.height})
+  shape = contour(state, 3)
+  return moved
+}
+
+function follow() {
+  place()
+  send(overlay, 'move', {cx: state.x, cy: state.y})
 }
 
 function refresh(full = false) {
   if (!active || !ready) return
-  place()
-  send(overlay, 'model', {size: state.size, angle: state.angle, points: full ? state.item.points : null})
+  const moved = place()
+  send(overlay, 'model', {size: state.size, angle: state.angle, width: box, cx: state.x, cy: state.y, instant: hideFromCapture, points: full ? state.item.points : null})
+  // a window that has just been moved to another display reports its new position a moment later
+  if (moved) for (const ms of [60, 250]) setTimeout(() => { if (active) send(overlay, 'move', {cx: state.x, cy: state.y}) }, ms)
   if (!overlay.isVisible()) overlay.showInactive()
 }
 
@@ -62,13 +93,16 @@ function pointer() {
   if (!active || busy || !ready) return
   const p = screen.getCursorScreenPoint()
   if (drag) {
-    if (state.x !== p.x + drag.x || state.y !== p.y + drag.y) { state.x = p.x + drag.x; state.y = p.y + drag.y; place() }
+    if (state.x !== p.x + drag.x || state.y !== p.y + drag.y) { state.x = p.x + drag.x; state.y = p.y + drag.y; follow() }
     return
   }
   const {left, right, top, bottom, path: outline} = shape
   hit.lineWidth = 18 + state.size * .04
   const r = hit.lineWidth
-  const over = p.x >= left - r && p.x <= right + r && p.y >= top - r && p.y <= bottom + r && hit.isPointInStroke(outline, p.x, p.y)
+  // the metal you see runs from the cutting edge (on the outline) up to the rim (LEAN higher): grab it anywhere along that
+  const lean = LEAN * state.size
+  const near = (y) => hit.isPointInStroke(outline, p.x, y)
+  const over = p.x >= left - r && p.x <= right + r && p.y >= top - r - lean && p.y <= bottom + r && (near(p.y) || near(p.y + lean * .5) || near(p.y + lean))
   if (over !== interactive) { interactive = over; overlay.setIgnoreMouseEvents(!over) }
 }
 
@@ -120,37 +154,52 @@ function showLibraryWindow() {
   library.show(); library.focus()
 }
 
+const dbg = (...a) => { if (process.env.DCC_DEBUG) console.log('[dcc]', ...a) }
 async function stamp() {
+  dbg('stamp', {busy, item: !!state.item, active})
   if (busy || !state.item) return
   if (!active) { activate(); return }
-  if (!(await screenAllowed())) { showLibraryWindow(); send(library, 'permission-needed'); return }
+  if (screenStatus() !== 'granted' && !(await screenAllowed())) { showLibraryWindow(); send(library, 'permission-needed'); return }
   busy = true; drag = null; interactive = false
   send(library, 'busy', true)
   const showLibrary = library.isVisible() && !library.isMinimized()
+  const protect = hideFromCapture
   let saved = null
   try {
-    if (showLibrary) library.hide()
     overlay.setIgnoreMouseEvents(true)
-    // The cutter stays exactly where it is. Where the system lets us, its window is simply left out of the
-    // capture; elsewhere it blinks out in place for the instant the screen is grabbed. It never lifts away.
-    if (hideFromCapture) { overlay.setContentProtection(true); await delay(120) }
-    else { await ask('wind', null, 'cleared', 3000); await delay(70) }
+    // The cutter stays exactly where it is. Where the system lets us, its window (and ours) are simply left out of
+    // the capture, so the cutter starts pressing into the screen at once while the screen is grabbed behind it.
+    // Elsewhere it blinks out in place for the instant the screen is grabbed. It never lifts away.
+    if (protect) {
+      overlay.setContentProtection(true)
+      if (showLibrary) library.setContentProtection(true)
+      send(overlay, 'press'); pressed = true
+      await delay(45)
+    } else {
+      if (showLibrary) library.hide()
+      await ask('wind', null, 'cleared', 3000); await delay(70)
+    }
+    dbg('capturing')
     let piece
-    try { piece = await capture(state) } finally { if (hideFromCapture) overlay.setContentProtection(false) }
-    const b = overlay.getBounds()
-    await ask('strike', {png: piece.png, fromHidden: !hideFromCapture, rect: {x: piece.x - b.x, y: piece.y - b.y, w: piece.width, h: piece.height}}, 'held', 9000)
+    try { piece = await capture(state) } finally {
+      if (protect) { overlay.setContentProtection(false); if (!library.isDestroyed()) library.setContentProtection(false) }
+    }
+    dbg('captured', piece.width, piece.height)
+    // screen coordinates: the cutter window turns them into its own, using where it really is
+    await ask('strike', {png: piece.png, fromHidden: !protect, rect: {x: piece.x, y: piece.y, w: piece.width, h: piece.height}}, 'held', 9000)
     // the cutter is now hanging in the air with the piece inside it: this is when the save window opens
-    if (showLibrary) library.show()
+    if (showLibrary && !library.isVisible()) library.show()
+    dbg('held')
     saved = await save(piece.png, state.item.name)
     await ask('release', {saved: Boolean(saved)}, 'done', 4000)
   } catch (error) {
     send(overlay, 'rest')
-    if (showLibrary) library.show()
+    if (showLibrary && !library.isVisible()) library.show()
     showLibraryWindow()
     send(library, 'error', error.message)
   } finally {
     if (showLibrary && !library.isDestroyed() && !library.isVisible()) library.show()
-    busy = false
+    busy = false; pressed = false
     send(library, 'busy', false)
     if (saved) send(library, 'saved', saved)
   }
@@ -185,7 +234,7 @@ function createTray() {
 function createLibrary() {
   const a = screen.getPrimaryDisplay().workArea
   library = new BrowserWindow({
-    x: a.x + Math.max(0, a.width - 800), y: a.y + 40, width: 780, height: 430, minWidth: 640, minHeight: 380,
+    x: a.x + Math.max(0, a.width - 800), y: a.y + 40, width: 780, height: 400, minWidth: 640, minHeight: 360,
     show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
     resizable: true, maximizable: false, alwaysOnTop: true, title: 'Desktop Cookie Cutter',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true}
@@ -199,7 +248,7 @@ function createLibrary() {
 function createOverlay() {
   overlay = new BrowserWindow({
     show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, skipTaskbar: true,
-    focusable: false, resizable: false, enableLargerThanScreen: true, alwaysOnTop: true,
+    focusable: false, resizable: process.platform === 'linux', enableLargerThanScreen: true, alwaysOnTop: true,
     webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: false}
   })
   overlay.setAlwaysOnTop(true, 'screen-saver')
@@ -219,8 +268,9 @@ ipcMain.on('action', (event, type, data) => {
   if (busy) return
   switch (type) {
     case 'initial': state.item = data; break
-    case 'select': state.item = data; activate(); break
-    case 'adjust': Object.assign(state, data); active ? refresh() : activate(); break
+    case 'select': state.item = data; if (active) refresh(true); break
+    case 'equip': state.item = data; activate(); break
+    case 'adjust': Object.assign(state, data); if (active) refresh(); break
     case 'drag': {
       const p = screen.getCursorScreenPoint()
       drag = data ? {x: state.x - p.x, y: state.y - p.y} : null
@@ -228,7 +278,7 @@ ipcMain.on('action', (event, type, data) => {
     }
     case 'wheel':
       if (data.rotate) state.angle = Math.min(180, Math.max(-180, state.angle - data.delta * 5))
-      else state.size = Math.min(960, Math.max(64, state.size - data.delta * 12))
+      else state.size = Math.min(960, Math.max(64, Math.round(state.size * (data.delta > 0 ? 1 / 1.06 : 1.06))))
       send(library, 'adjust', {size: state.size, angle: state.angle})
       refresh()
       break

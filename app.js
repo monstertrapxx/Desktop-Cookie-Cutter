@@ -10,7 +10,7 @@ const write = (key, value) => localStorage.setItem(key, JSON.stringify(value))
 
 // Custom cutters are stored as their outline. (Older versions stored an SVG path, `d`, which still loads.)
 const custom = []
-for (const c of read('custom', [])) { try { custom.push({id: c.id, name: c.name, category: 'Custom', points: c.points || soften(outline(c.d))}) } catch {} }
+for (const c of read('custom', [])) { try { custom.push({id: c.id, name: c.name, category: 'Custom', points: soften(c.points || outline(c.d))}) } catch {} }
 const saveCustom = () => write('custom', custom.map(({id, name, points}) => ({id, name, points})))
 let favorites = read('favorites', [])
 let category = 'All', view = 'cutters', selectedId = read('selected', 'gingerbread'), cutterOn = false
@@ -53,7 +53,7 @@ function renderGallery() {
   for (const item of list) {
     const fav = favorites.includes(item.id)
     const card = document.createElement('div')
-    card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '')
+    card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
     card.dataset.id = item.id
     card.innerHTML = '<span class="model-slot"><img alt="" draggable="false"></span><span class="shape-name"></span><button class="favorite-toggle"></button>'
     card.querySelector('img').src = thumb(item)
@@ -63,7 +63,11 @@ function renderGallery() {
     star.textContent = fav ? '★' : '☆'
     star.setAttribute('aria-label', fav ? 'Remove favorite' : 'Add favorite')
     star.addEventListener('click', e => { e.stopPropagation(); toggleFavorite(item.id) })
-    card.addEventListener('click', () => select(item.id))
+    card.addEventListener('click', e => {
+      if (e.detail < 2) card._wasOn = cutterOn && selectedId === item.id     // what it was before this click pair
+      select(item.id)
+    })
+    card.addEventListener('dblclick', () => card._wasOn ? api.send('hide') : equip(item))
     if (item.category === 'Custom') {
       const x = document.createElement('button')
       x.className = 'remove-custom'; x.textContent = '×'; x.title = 'Delete this cutter'
@@ -80,7 +84,13 @@ function select(id) {
   const item = current()
   $('selectedName').textContent = item.name
   document.querySelectorAll('.shape-card').forEach(x => x.classList.toggle('selected', x.dataset.id === id))
+  markEquipped()
   api.send('select', payload(item))
+}
+
+function equip(item) {
+  select(item.id)
+  api.send('equip', payload(item))
 }
 
 function toggleFavorite(id) {
@@ -102,19 +112,25 @@ function setView(next) {
 
 // --- size and rotation ------------------------------------------------------------------------------------
 
-const sizeNow = () => Number($('sizeSlider').value)
+// The slider runs on a log scale: every step multiplies the size, so small cutters are as easy to set as huge ones.
+const SIZE = {min: 64, max: 960}
+const fromSlider = v => Math.round(SIZE.min * Math.pow(SIZE.max / SIZE.min, v / 1000))
+const toSlider = size => 1000 * Math.log(Math.max(SIZE.min, Math.min(SIZE.max, size)) / SIZE.min) / Math.log(SIZE.max / SIZE.min)
+const sizeNow = () => fromSlider(Number($('sizeSlider').value))
+const putSize = size => { $('sizeSlider').value = Math.round(toSlider(size)) }
 let angle = 0
 function showAdjust() {
-  $('sizeValue').textContent = Math.round(sizeNow())
+  $('sizeValue').textContent = sizeNow()
   $('angleValue').textContent = Math.round(angle) + '°'
-  const s = $('sizeSlider')
-  s.style.setProperty('--p', 100 * (s.value - s.min) / (s.max - s.min) + '%')
 }
+let queued = false
 function adjust(send = true) {
   showAdjust()
-  if (send) api.send('adjust', {size: sizeNow(), angle})
+  if (!send || queued) return
+  queued = true                                    // at most one message every few ms while the slider is dragged
+  setTimeout(() => { queued = false; api.send('adjust', {size: sizeNow(), angle}) }, 10)
 }
-const setSize = v => { $('sizeSlider').value = Math.max(64, Math.min(960, v)); adjust() }
+const setSize = size => { putSize(size); adjust() }
 const turn = by => { angle = ((angle + by + 540) % 360) - 180; adjust() }
 
 // --- history ----------------------------------------------------------------------------------------------
@@ -165,7 +181,7 @@ function renderFavorites() {
     const b = document.createElement('button')
     b.className = 'favorite-item'
     b.textContent = item.name
-    b.onclick = () => { setView('cutters'); select(item.id) }
+    b.onclick = () => { setView('cutters'); equip(item) }
     box.append(b)
   }
 }
@@ -195,7 +211,7 @@ async function startDesigner(file) {
         designer.close()
         category = 'Custom'
         document.querySelectorAll('.category').forEach(b => b.classList.toggle('active', b.dataset.category === category))
-        setView('cutters'); renderGallery(); select(item.id)
+        setView('cutters'); renderGallery(); equip(item)
         $('galleryViewport').scrollLeft = 1e6
         status('Added ' + name)
       }
@@ -217,8 +233,13 @@ async function showPermission() {
   const value = await api.invoke('permission')
   $('permissionStatus').textContent = labels[value] || 'Unknown'
 }
+function markEquipped() {
+  document.querySelectorAll('.shape-card').forEach(x => x.classList.toggle('equipped', cutterOn && x.dataset.id === selectedId))
+  document.querySelector('.selected-dot')?.classList.toggle('on', cutterOn)
+}
 function showCutterState(on) {
   cutterOn = on
+  markEquipped()
   $('cutterState').classList.toggle('on', on)
   $('cutterState').lastElementChild.textContent = on ? 'On screen' : 'Hidden'
   $('hideCutter').disabled = !on
@@ -289,8 +310,8 @@ document.querySelectorAll('.category').forEach(b => b.addEventListener('click', 
   renderGallery()
 }))
 $('sizeSlider').addEventListener('input', () => adjust())
-$('sizeMinus').onclick = () => setSize(sizeNow() - 20)
-$('sizePlus').onclick = () => setSize(sizeNow() + 20)
+$('sizeMinus').onclick = () => setSize(sizeNow() / 1.1)
+$('sizePlus').onclick = () => setSize(sizeNow() * 1.1)
 $('rotateLeft').onclick = () => turn(-15)
 $('rotateRight').onclick = () => turn(15)
 $('captureButton').onclick = () => api.send('capture')
@@ -319,7 +340,7 @@ window.addEventListener('focus', () => { if (!$('settingsView').hidden) showPerm
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide') })
 
 api.listen((type, data) => {
-  if (type === 'adjust') { $('sizeSlider').value = data.size; angle = data.angle; adjust(false) }
+  if (type === 'adjust') { putSize(data.size); angle = data.angle; adjust(false) }
   if (type === 'busy') $('window').classList.toggle('busy', data)
   if (type === 'cutter') showCutterState(data)
   if (type === 'saved') { status('Saved ' + data.name); renderHistory() }

@@ -13,10 +13,10 @@ const esm = file => {
 // ---- capture -------------------------------------------------------------------------------------------
 const state = {item: {points: [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]}, x: 0, y: 50, size: 40, angle: 0}
 const displays = [-100, 0].map((x, i) => ({bounds: {x, y: 0, width: 100, height: 100}, scaleFactor: i + 1}))
-const paint = d => {
-  const n = 100 * d.scaleFactor, c = createCanvas(n, n), ctx = c.getContext('2d')
+const paint = (d, region) => {
+  const c = createCanvas(Math.max(1, Math.round(region.width * d.scaleFactor)), Math.max(1, Math.round(region.height * d.scaleFactor))), ctx = c.getContext('2d')
   ctx.fillStyle = d.bounds.x ? '#4286ff' : '#f78300'
-  ctx.fillRect(0, 0, n, n)
+  ctx.fillRect(0, 0, c.width, c.height)
   return c
 }
 async function result(s) {
@@ -64,7 +64,7 @@ test('the cutter is pressed straight down from where it sits, then pulls out wit
   assert.ok(!strike(300).piece.visible, 'the piece is still part of the screen while the cutter is going in')
   const end = strike(STRIKE)
   assert.ok(near(end.cutter.lift, HOLD) && end.piece.visible, 'ends hanging in the air')
-  assert.ok(end.piece.lift >= HOLD && end.piece.lift < HOLD + .1, 'piece is carried at the cutter base, inside the walls')
+  assert.ok(end.piece.lift >= HOLD + .1 && end.piece.lift < HOLD + .17, 'piece is carried up near the rim, still inside the walls')
   assert.ok(end.pit > .4, 'pit left behind')
   assert.ok(Math.abs(hold(1234).cutter.lift - HOLD) < .01, 'holds steady while the dialog is open')
   const saved = release(RELEASE, true), cancelled = release(RELEASE, false)
@@ -80,7 +80,7 @@ const disc = (w, h, cx, cy, r, m = new Uint8Array(w * h)) => { for (let y = 0; y
 
 test('a disc traces to a unit-wide circle', async () => {
   const {points, scale, center} = await trace(disc(200, 200, 100, 100, 60), 200, 200)
-  assert.equal(points.length, 800)
+  assert.ok(points.length >= 400 && points.length <= 4200)
   assert.ok(Math.abs(scale - 120) < 2 && Math.abs(center[0] - 100) < 1)
   for (const [x, y] of points) assert.ok(Math.abs(Math.hypot(x, y) - .5) < .012)
 })
@@ -104,8 +104,51 @@ test('a diagonal staircase of pixels still closes into one outline', async () =>
   const w = 60, h = 60, m = new Uint8Array(w * h)
   for (let i = 10; i < 50; i++) for (let k = 0; k < 6; k++) m[i * w + i + k] = 1
   const {points} = await trace(m, w, h)
-  assert.equal(points.length, 800)
+  assert.ok(points.length >= 400 && points.length <= 4200)
 })
 test('an empty mask is refused', async () => {
   await assert.rejects(trace(new Uint8Array(100), 10, 10), /Nothing to cut out/)
 })
+
+// ---- cutter outlines: whatever shape comes in (built-in, uploaded, saved earlier), what comes out is clean bent tin ----
+const sharpShapes = {
+  square: [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]],
+  star: Array.from({length: 10}, (_, i) => { const a = i * Math.PI / 5, r = i % 2 ? .22 : .5; return [r * Math.sin(a), -r * Math.cos(a)] }),
+  comb: [[-.5, -.2], [-.4, -.5], [-.3, -.2], [-.2, -.5], [-.1, -.2], [0, -.5], [.1, -.2], [.2, -.5], [.3, -.2], [.4, -.5], [.5, -.2], [.5, .3], [-.5, .3]]
+}
+const turning = p => p.map((b, i) => {
+  const a = p[(i + p.length - 1) % p.length], c = p[(i + 1) % p.length]
+  const x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = c[0] - b[0], y2 = c[1] - b[1]
+  return Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2)
+})
+const crosses = p => {
+  const n = p.length
+  const hit = (a, b, c, d) => {
+    const s = (u, v, w) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0
+  }
+  for (let i = 0; i < n; i += 2) for (let j = i + 3; j < n; j += 2) if (!(i === 0 && j >= n - 2) && hit(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n])) return true
+  return false
+}
+for (const [name, shape] of Object.entries(sharpShapes)) {
+  test(`a sharp ${name} comes out as bent tin: unit size, centred, evenly spaced, no tight corners, no crossings`, async () => {
+    const {soften, BEND} = await esm('./soften.js')
+    const out = soften(shape.flatMap((p, i) => { const q = shape[(i + 1) % shape.length]; return Array.from({length: 60}, (_, k) => [p[0] + (q[0] - p[0]) * k / 60, p[1] + (q[1] - p[1]) * k / 60]) }))
+    const xs = out.map(p => p[0]), ys = out.map(p => p[1])
+    const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys)
+    assert.ok(Math.abs(Math.max(width, height) - 1) < 1e-3, 'longest side is 1')
+    assert.ok(Math.abs(Math.max(...xs) + Math.min(...xs)) < 1e-3 && Math.abs(Math.max(...ys) + Math.min(...ys)) < 1e-3, 'centred')
+    const gaps = out.map((p, i) => Math.hypot(out[(i + 1) % out.length][0] - p[0], out[(i + 1) % out.length][1] - p[1]))
+    const mean = gaps.reduce((a, b) => a + b) / gaps.length
+    assert.ok(Math.max(...gaps) < mean * 1.35 && Math.min(...gaps) > mean * .65, 'evenly spaced')
+    const sign = Math.sign(turning(out).reduce((a, b) => a + b))
+    const tightest = Math.max(...turning(out).map(t => Math.abs(t * sign > 0 ? t : t))) 
+    const worstConvex = Math.max(...turning(out).map(t => t * sign)), worstConcave = Math.max(...turning(out).map(t => -t * sign))
+    assert.ok(worstConvex < mean / BEND.convex * 1.35, 'no convex corner tighter than the bend radius')
+    assert.ok(worstConcave < mean / BEND.concave * 1.35, 'no inside corner tighter than the bend radius')
+    assert.ok(tightest > 0)
+    assert.ok(!crosses(out), 'the outline never crosses itself')
+    const again = soften(out)
+    assert.ok(again.every((p, i) => Math.hypot(p[0] - out[i][0], p[1] - out[i][1]) < .004), 'softening twice changes nothing')
+  })
+}

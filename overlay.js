@@ -2,10 +2,24 @@ import {createScene} from './scene.js'
 import {wind, strike, hold, release, rest, WIND, STRIKE, RELEASE} from './stamp.js'
 
 const scene = createScene(document.getElementById('stage'), document.getElementById('cutter'))
-let model = null, playing = false, held = false, holding = false
+let model = null, playing = false, held = false, holding = false, pressing = false, pressStart = 0
+const PRESS = 360                       // the push into the screen is done by here; the pull-out follows
 
-function layout() {
-  scene.layout(innerWidth, devicePixelRatio || 1)
+// Huge cutters draw at a slightly lower resolution rather than allocate enormous canvases.
+// The window covers the whole display and never changes. The cutter's canvases are slid about inside it, so dragging
+// and scaling cannot make the window flash or warp, and the canvas always sits exactly where the cutter is.
+let origin = {x: 0, y: 0}                // where the canvases' top-left corner is on the desktop (what the piece is measured from)
+function position() {
+  if (!model || model.cx === undefined) return
+  const w = model.width || innerWidth
+  const x = Math.round(model.cx - w / 2 - screenX), y = Math.round(model.cy - w / 2 - screenY)
+  origin = {x: x + screenX, y: y + screenY}
+  for (const id of ['stage', 'cutter']) document.getElementById(id).style.transform = `translate(${x}px, ${y}px)`
+}
+function layout(width = innerWidth) {
+  for (const id of ['stage', 'cutter']) { const c = document.getElementById(id); c.style.width = c.style.height = width + 'px' }
+  position()
+  scene.layout(width, Math.min(devicePixelRatio || 1, 3400 / width))
   if (!playing && !held) scene.render(rest())
 }
 
@@ -26,11 +40,33 @@ function play(duration, timeline) {
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// The press starts the instant the cutter is double-clicked, while the screen is still being grabbed behind it.
+function pressIn() {
+  held = true; pressing = true; pressStart = performance.now()
+  const tick = now => {
+    if (!pressing) return
+    scene.render(strike(Math.min(PRESS - 1, now - pressStart)))
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
 async function strikeIn({png, rect, fromHidden}) {
   held = true
   const bitmap = await createImageBitmap(new Blob([png], {type: 'image/png'}))
-  scene.setPiece(bitmap, rect)
-  await play(reduced() ? 1 : STRIKE, t => strike(t, fromHidden))
+  position()
+  // `rect` is in desktop coordinates: measure it from the canvas the cutter is drawn on
+  const local = {x: rect.x - origin.x, y: rect.y - origin.y, w: rect.w, h: rect.h}
+  window.lastPiece = {rect: local, origin, width: model?.width, cx: model?.cx, cy: model?.cy}     // for checking by hand
+  scene.setPiece(bitmap, local)
+  if (pressing) {
+    // already pushed in: wait for the press to finish if the picture was quicker than the push, then pull out
+    const left = PRESS - (performance.now() - pressStart)
+    if (left > 0) await sleep(left)
+    pressing = false
+    await play(reduced() ? 1 : STRIKE - PRESS, t => strike(PRESS + t))
+  } else await play(reduced() ? 1 : STRIKE, t => strike(t, fromHidden))
   // hang there holding the piece until the save window has been dealt with
   holding = true
   const started = performance.now()
@@ -51,20 +87,22 @@ async function letGo({saved}) {
 desktop.listen(async (type, data) => {
   if (type === 'model') {
     if (data.points) model = {...model, points: data.points}
-    model = {...model, size: data.size, angle: data.angle}
+    model = {...model, size: data.size, angle: data.angle, width: data.width, cx: data.cx, cy: data.cy}
     scene.setModel(model)
-    layout()
+    layout(data.width || innerWidth)
   }
+  if (type === 'move') { model = {...model, cx: data.cx, cy: data.cy}; position() }
+  if (type === 'press') pressIn()
   if (type === 'wind') {
     held = true
     await play(reduced() ? 1 : WIND, wind)
     desktop.send('cleared')
   }
   if (type === 'strike') {
-    try { await strikeIn(data) } catch (error) { holding = false; held = false; scene.clearPiece(); scene.render(rest()); desktop.send('held', String(error?.message || error)) }
+    try { await strikeIn(data) } catch (error) { pressing = false; holding = false; held = false; scene.clearPiece(); scene.render(rest()); desktop.send('held', String(error?.message || error)) }
   }
   if (type === 'release') await letGo(data)
-  if (type === 'rest') { holding = false; held = false; scene.clearPiece(); if (!playing) scene.render(rest()) }
+  if (type === 'rest') { pressing = false; holding = false; held = false; scene.clearPiece(); if (!playing) scene.render(rest()) }
 })
 
 window.onpointerdown = e => { if (e.button === 0) { document.body.setPointerCapture(e.pointerId); desktop.send('drag', true) } }
@@ -72,5 +110,5 @@ window.onlostpointercapture = () => desktop.send('drag', false)
 window.onpointerup = () => desktop.send('drag', false)
 window.ondblclick = () => desktop.send('capture')
 window.onwheel = e => desktop.send('wheel', {rotate: e.shiftKey, delta: Math.sign(e.deltaY || e.deltaX)})
-window.onresize = layout
+window.onresize = () => layout(model?.width || innerWidth)
 desktop.send('ready')

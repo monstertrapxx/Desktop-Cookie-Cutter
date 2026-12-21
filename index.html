@@ -32,13 +32,13 @@
     <section class="view-panel" id="cuttersView">
       <div class="collectionbar">
         <div id="categories" class="categories"><button class="category active" data-category="All">All</button><button class="category" data-category="Basic">Basic</button><button class="category" data-category="Seasonal">Seasonal</button><button class="category" data-category="Custom">Custom</button></div>
-        <span class="collection-note">Double-click the desktop cutter to punch out a capture</span>
+        <span class="collection-note">Double-click a cutter to put it on (or take it off) your desktop</span>
         <span class="collection-count" id="shapeCount">14</span>
       </div>
       <div class="gallery-viewport" id="galleryViewport"><div class="gallery-track" id="galleryTrack"></div></div>
       <footer class="controlbar">
         <div class="selected-label"><span class="selected-dot"></span><b id="selectedName">Gingerbread</b></div>
-        <div class="control-group"><label for="sizeSlider">Size</label><button class="stepper" id="sizeMinus" title="Smaller">−</button><input id="sizeSlider" type="range" min="64" max="960" value="320"/><button class="stepper" id="sizePlus" title="Larger">＋</button><span class="unit" id="sizeValue">320</span></div>
+        <div class="control-group"><label for="sizeSlider">Size</label><button class="stepper" id="sizeMinus" title="Smaller">−</button><input id="sizeSlider" type="range" min="0" max="1000" step="1" value="594" aria-label="Size"/><button class="stepper" id="sizePlus" title="Larger">＋</button><span class="unit" id="sizeValue">320</span></div>
         <div class="control-group rotation-controls"><label>Rotate</label><button class="stepper" id="rotateLeft" title="Rotate left">↶</button><button class="stepper" id="rotateRight" title="Rotate right">↷</button><span class="unit wide" id="angleValue">0°</span></div>
         <button class="text-button" id="unequipButton" title="Take the cutter off the desktop (Esc)" hidden>Unequip</button>
         <button class="capture-button" id="captureButton" title="Capture (or double-click the desktop cutter)">Capture</button>

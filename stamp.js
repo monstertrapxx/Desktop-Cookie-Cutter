@@ -12,7 +12,7 @@
 //   release  saved: the piece slips out and floats away.  cancelled: it is lowered back into its pit.
 //            either way the cutter settles back down
 export const DEPTH = .125
-export const HOLD = .6
+export const HOLD = .34
 export const WIND = 50
 export const STRIKE = 960
 export const RELEASE = 760
@@ -37,9 +37,9 @@ export function wind(t) {
   return {...rest(), cutter: {lift: 0, alpha: t < 16 ? 1 : 0}, shadow: t < 16 ? 1 : 0}
 }
 
-// The cut-out is carried inside the cutter, about halfway up its wall, so it lines up with the rim you see
-// instead of sitting down at the cutting edge (which looked shifted and smaller). It never goes below the screen.
-const CARRY = .09
+// The cut-out is carried inside the cutter, up near the rim (the wall is .17 high), so it lines up with the outline you
+// see instead of hanging down by the cutting edge and poking out below the near wall. It never goes below the screen.
+const CARRY = .15
 const sticky = lift => Math.max(0, lift + CARRY)
 
 // `fromHidden`: the cutter had blinked out for the capture, so it reappears (in place) as the push begins.

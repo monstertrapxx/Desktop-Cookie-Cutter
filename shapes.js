@@ -8,15 +8,15 @@ const radial = (count, radius) => Array.from({length: count}, (_, i) => {
 }).join(' ') + 'Z'
 
 
-// Six arms; `half` walks from the arm's axis (0°) to the valley between arms (30°), mirrored for the other side.
+// Six arms. `half` is one side of an arm in local coordinates (x across, y out from the centre), walked from the
+// tip down to the valley between two arms; the other side is its mirror image. Bold, tin-friendly proportions:
+// every gap is wide enough for a bent strip of metal to follow.
 const snowflake = half => {
   const pts = []
+  const mirrored = half.slice(1).reverse().map(([x, y]) => [-x, y])
   for (let k = 0; k < 6; k++) {
-    const mirrored = half.slice(1).reverse().map(([d, r]) => [-d, r])
-    for (const [d, r] of [...mirrored, ...half]) {
-      const a = (k * 60 + d) * Math.PI / 180
-      pts.push([90 + r * Math.sin(a), 90 - r * Math.cos(a)])
-    }
+    const a = k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a)
+    for (const [x, y] of [...mirrored, ...half]) pts.push([90 + x * c + y * s, 90 - (y * c - x * s)])
   }
   return 'M' + pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join(' L') + 'Z'
 }
@@ -35,7 +35,7 @@ const paths = {
   moon: 'M128 24 C108 12 81 13 59 26 C23 47 11 91 31 126 C50 160 93 173 129 151 C106 153 82 140 69 119 C50 89 59 49 88 31 C100 24 114 21 128 24 Z',
   butterfly: 'M50 32 C16 -12 -18 -9 10 43 Q12 47 19 51 C-12 91 29 110 50 73 C71 110 112 91 81 51 Q88 47 90 43 C118 -9 84 -12 50 32Z',
   tree: 'M50 0 L81 33 H69 L92 60 H76 L100 87 H61 V100 H39 V87 H0 L24 60 H8 L31 33 H19Z',
-  snowflake: snowflake([[0, 90], [3.4, 81], [4.2, 60], [10.5, 77], [12.8, 70], [6.2, 50], [8.2, 34], [13.5, 48], [15.5, 42], [30, 26]]),
+  snowflake: snowflake([[0, 88], [4.6, 81], [5.6, 76], [5.6, 65], [19, 76], [5.6, 53], [5.6, 42], [17, 52], [5.6, 33], [5.6, 27], [11.5, 17]]),
   diamond: 'M90 12 L159 90 L90 168 L21 90 Z',
   speech: 'M32 27 Q32 17 43 17 L137 17 Q148 17 148 28 L148 112 Q148 123 137 123 L91 123 L54 159 L59 123 L43 123 Q32 123 32 112 Z'
 }

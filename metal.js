@@ -2,9 +2,12 @@ import * as T from './node_modules/three/build/three.module.js'
 
 // Everything is measured in "cutter units": 1 unit = the cutter's longest side.
 // The cutting edge sits exactly on the outline, so what the cutter frames is what gets captured.
-export const WALL = {height: .17, thickness: .0075, bead: .0115}
-export const VIEW = {fov: 22, tilt: 14}            // degrees; camera sits slightly below, looking up the far wall
-export const SPAN = {overlay: 2, preview: 1.3}  // units covered by the canvas edge to edge
+export const WALL = {height: .17, thickness: .0042, bead: .0078}
+// Degrees. The cutter is seen from well above-front, like a product photo: you look into it and see the inside of the far
+// wall and the outside of the near one. The cutting edge (the bottom of the wall) sits exactly on the outline that is captured,
+// so the rim you see standing above it is simply the height of the wall. `ref` is the height that maps 1:1 onto the screen.
+export const VIEW = {fov: 22, tilt: 28, ref: 0}
+export const SPAN = {overlay: 2, preview: 1.4}  // units covered by the canvas edge to edge
 
 const rad = Math.PI / 180
 const distance = span => span / (2 * Math.tan(VIEW.fov / 2 * rad))
@@ -26,7 +29,7 @@ function wallGeometry(points) {
   let area = 0
   pos.forEach(([x, y], i) => { const [u, v] = pos[(i + 1) % n]; area += x * v - u * y })
   const turn = area > 0 ? 1 : -1                       // +1: counter-clockwise, outside is on the right
-  const K = 3
+  const K = 2
   const normals = pos.map((_, i) => {
     let tx = 0, ty = 0                                 // smooth the tangent over a few samples
     for (let k = 1; k <= K; k++) {
@@ -36,35 +39,14 @@ function wallGeometry(points) {
     const len = Math.hypot(tx, ty) || 1
     return [turn * ty / len, -turn * tx / len]
   })
-  // Where the outline bends away from the wall (a sharp inner corner) an outward offset folds over itself.
-  // Thin the wall there so the offset never exceeds the local radius of curvature.
-  const reach = 2 * WALL.bead
-  const squeeze = pos.map((p, i) => {
-    const a = pos[(i + n - K) % n], b = pos[(i + K) % n]
-    const t1 = [p[0] - a[0], p[1] - a[1]], t2 = [b[0] - p[0], b[1] - p[1]]
-    const l1 = Math.hypot(...t1) || 1, l2 = Math.hypot(...t2) || 1
-    const cross = (t1[0] * t2[1] - t1[1] * t2[0]) / (l1 * l2)
-    const angle = Math.asin(Math.max(-1, Math.min(1, cross)))     // + = turning left
-    const bend = -turn * angle                                    // + = bending toward the outside
-    if (bend <= 0) return 1
-    const R = (l1 + l2) / 2 / bend                                // local radius of curvature
-    return Math.max(.4, Math.min(1, .85 * R / reach))
-  })
-  const eased = squeeze.map((_, i) => {
-    let lo = 1
-    for (let k = -4; k <= 4; k++) lo = Math.min(lo, squeeze[(i + k + n) % n])
-    return lo
-  }).map((_, i, arr) => {
-    let sum = 0
-    for (let k = -3; k <= 3; k++) sum += arr[(i + k + n) % n]
-    return sum / 7
-  })
+  // The strip is bent from tin of one fixed thickness, so its width never changes. Concave bends are limited to a
+  // radius larger than the wall's reach (see soften.js), so the offset never folds over itself and nothing needs thinning.
   const prof = section(), m = prof.length
   const vertices = new Float32Array(n * m * 3), indices = []
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
       const o = (i * m + j) * 3
-      const q = prof[j][0] * eased[i]
+      const q = prof[j][0]
       vertices[o] = pos[i][0] + normals[i][0] * q
       vertices[o + 1] = pos[i][1] + normals[i][1] * q
       vertices[o + 2] = prof[j][1]
@@ -90,7 +72,7 @@ function studio() {
   c.width = w; c.height = h
   const g = c.getContext('2d')
   const sky = g.createLinearGradient(0, 0, 0, h)
-  ;[[0, '#ffffff'], [.18, '#f8fbff'], [.36, '#c9d2dc'], [.47, '#6f7a86'], [.52, '#1c2229'], [.62, '#2b323a'], [.78, '#58626d'], [1, '#9aa4af']]
+  ;[[0, '#ffffff'], [.2, '#f8fbff'], [.4, '#d3dbe4'], [.5, '#a7b1bc'], [.56, '#7c8793'], [.66, '#8a95a1'], [.8, '#aab4be'], [1, '#c3cbd4']]
     .forEach(([s, col]) => sky.addColorStop(s, col))
   g.fillStyle = sky; g.fillRect(0, 0, w, h)
   // vertical strip lights around the room
@@ -120,13 +102,13 @@ export function createView(canvas, {preserve = false} = {}) {
   renderer.localClippingEnabled = true
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(VIEW.fov, 1, .05, 30)
   scene.environment = studio()
-  scene.environmentIntensity = 1.55
-  const material = new T.MeshStandardMaterial({color: 0xf1f4f7, metalness: 1, roughness: .13, side: T.DoubleSide,
-    clippingPlanes: [new T.Plane(new T.Vector3(0, 0, 1), .0008)]})   // the screen: nothing of the cutter shows below z = 0
+  scene.environmentIntensity = 1.2
+  const material = new T.MeshStandardMaterial({color: 0xf1f4f7, metalness: 1, roughness: .2, side: T.DoubleSide,
+    clippingPlanes: [new T.Plane(new T.Vector3(0, 0, 1), 0)]})   // the screen: nothing of the cutter shows below z = 0
   const key = new T.DirectionalLight(0xffffff, 1.6); key.position.set(-1.5, 2.2, 3); scene.add(key)
   const rim = new T.DirectionalLight(0xcfe0ff, .9); rim.position.set(2, -1, 2); scene.add(rim)
   const meshes = new WeakMap()
-  let current = null
+  let current = null, sized = 0
 
   // The cut-out piece is a flat textured card in the same scene, so the cutter's near wall can hide its edge
   // and it genuinely sits inside the walls.
@@ -157,28 +139,30 @@ export function createView(canvas, {preserve = false} = {}) {
   // A plane at height z appears bigger and shifted up (the camera looks from below). The base plane (z = 0) maps 1:1,
   // so the cutting edge lines up with the pixels that will be captured.
   function project(span, z = 0) {
-    const D = distance(span), d = D * Math.tan(VIEW.tilt * rad), s = D / Math.max(.05, D - z)
+    const D = distance(SPAN.overlay), d = D * Math.tan(VIEW.tilt * rad), s = D / Math.max(.05, D - (z - VIEW.ref))
     return {scale: s, up: d * (s - 1)}
   }
 
   function draw({pixels, span, angle = 0, lift = 0, alpha = 1, piece = null}) {
     if (!current) return
-    const D = distance(span), d = D * Math.tan(VIEW.tilt * rad)
-    renderer.setPixelRatio(1)
-    renderer.setSize(pixels, pixels, false)
+    // The camera's distance is fixed, so the cutter always has the same perspective whatever size the window happens to be;
+    // a bigger or smaller window just shows more or less of the same picture.
+    const D = distance(SPAN.overlay), d = D * Math.tan(VIEW.tilt * rad)
+    camera.fov = 2 * Math.atan(span / (2 * D)) / rad
+    if (sized !== pixels) { renderer.setPixelRatio(1); renderer.setSize(pixels, pixels, false); sized = pixels }
     camera.position.set(0, -d, D)
     camera.rotation.set(0, 0, 0)
     camera.setViewOffset(pixels, pixels, 0, -d * pixels / span, pixels, pixels)
     camera.updateProjectionMatrix()
     current.rotation.z = -angle * rad
-    current.position.z = lift
+    current.position.z = lift - VIEW.ref; material.clippingPlanes[0].constant = VIEW.ref + .0008
     const fade = alpha < .999
     if (material.transparent !== fade) { material.transparent = fade; material.needsUpdate = true }
     material.opacity = alpha
     current.visible = alpha > .004
     pieceGroup.visible = Boolean(piece && pieceMesh && piece.alpha > .002)
     if (pieceGroup.visible) {
-      pieceGroup.position.set(piece.dx, 0, piece.lift)
+      pieceGroup.position.set(piece.dx, 0, piece.lift - VIEW.ref)
       pieceGroup.rotation.z = -piece.rot * rad
       pieceMaterial.opacity = piece.alpha
       pieceMaterial.color.setScalar(1 - (piece.shade || 0))

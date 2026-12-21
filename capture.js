@@ -1,14 +1,19 @@
 const {createCanvas, loadImage, Path2D} = require('@napi-rs/canvas')
 
 // The cutter's outline in screen pixels, plus its bounding box.
-function contour({item, x, y, size, angle}) {
+function contour({item, x, y, size, angle}, stride = 1) {
   const a = angle * Math.PI / 180, c = Math.cos(a) * size, s = Math.sin(a) * size
-  const pts = item.points.map(([u, v]) => [x + c * u - s * v, y + s * u + c * v])
   const path = new Path2D()
-  pts.forEach(([u, v], i) => i ? path.lineTo(u, v) : path.moveTo(u, v))
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+  const src = item.points
+  for (let i = 0; i < src.length; i += stride) {
+    const px = x + c * src[i][0] - s * src[i][1], py = y + s * src[i][0] + c * src[i][1]
+    if (i) path.lineTo(px, py); else path.moveTo(px, py)
+    if (px < left) left = px; if (px > right) right = px
+    if (py < top) top = py; if (py > bottom) bottom = py
+  }
   path.closePath()
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1])
-  return {path, left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys)}
+  return {path, left, top, right, bottom}
 }
 
 // Cut the shape out of whatever displays it touches. Returns the PNG and where it sits on the desktop
@@ -24,9 +29,12 @@ async function cut(state, displays, getImage) {
   ctx.setTransform(scale, 0, 0, scale, -x, -y)
   ctx.clip(path)
   for (const d of targets) {
-    const image = await getImage(d), b = d.bounds
+    const b = d.bounds
+    const rx = Math.max(b.x, Math.floor(left)), ry = Math.max(b.y, Math.floor(top))
+    const region = {x: rx, y: ry, width: Math.min(b.x + b.width, Math.ceil(right)) - rx, height: Math.min(b.y + b.height, Math.ceil(bottom)) - ry}
+    const image = await getImage(d, region)
     if (!image.width || !image.height) throw Error('Screen capture returned no pixels.')
-    ctx.drawImage(image, b.x, b.y, b.width, b.height)
+    ctx.drawImage(image, region.x, region.y, region.width, region.height)
   }
   return {png: out.toBuffer('image/png'), x: x / scale, y: y / scale, width: out.width / scale, height: out.height / scale, scale}
 }
@@ -38,10 +46,14 @@ async function capture(state) {
   const displays = screen.getAllDisplays()
   const extent = k => Math.max(...displays.map(d => Math.ceil(d.bounds[k] * d.scaleFactor)))
   const sources = await desktopCapturer.getSources({types: ['screen'], thumbnailSize: {width: extent('width'), height: extent('height')}})
-  return cut(state, displays, async d => {
+  return cut(state, displays, async (d, region) => {
     const src = sources.find(s => s.display_id === String(d.id)) || (sources.length === 1 && displays.length === 1 ? sources[0] : null)
     if (!src || src.thumbnail.isEmpty()) throw Error('Display unavailable. Check screen recording access.')
-    return loadImage(src.thumbnail.toPNG({scaleFactor: d.scaleFactor}))
+    // only the part of the screen under the cutter is turned into a picture: far quicker than the whole display
+    const size = src.thumbnail.getSize(), kx = size.width / d.bounds.width, ky = size.height / d.bounds.height
+    const x = Math.max(0, Math.floor((region.x - d.bounds.x) * kx)), y = Math.max(0, Math.floor((region.y - d.bounds.y) * ky))
+    const w = Math.min(size.width - x, Math.ceil(region.width * kx)), h = Math.min(size.height - y, Math.ceil(region.height * ky))
+    return loadImage(src.thumbnail.crop({x, y, width: Math.max(1, w), height: Math.max(1, h)}).toPNG())
   })
 }
 
