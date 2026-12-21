@@ -13,7 +13,7 @@ const custom = []
 for (const c of read('custom', [])) { try { custom.push({id: c.id, name: c.name, category: 'Custom', points: soften(c.points || outline(c.d))}) } catch {} }
 const saveCustom = () => write('custom', custom.map(({id, name, points}) => ({id, name, points})))
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'gingerbread'), cutterOn = false
+let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false
 const thumbs = new Map()
 
 const items = () => [...collection, ...custom]
@@ -193,7 +193,7 @@ function removeCustom(id) {
   if (i < 0 || !confirm(`Delete "${custom[i].name}"?`)) return
   custom.splice(i, 1); saveCustom()
   favorites = favorites.filter(f => f !== id); write('favorites', favorites)
-  if (selectedId === id) select('gingerbread')
+  if (selectedId === id) select('heart')
   renderGallery(); renderFavorites()
 }
 
