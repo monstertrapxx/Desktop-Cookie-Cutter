@@ -117,7 +117,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
   min-height: 48px;
   flex: none;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   padding: 0 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -355,7 +355,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .seg-label { padding: 0 6px; color: var(--text-3); font: 11px var(--mono); }
 .d-row .seg select { border: 0; background: transparent; color: var(--text); font: 12px var(--mono); }
 .d-row .seg select option { color: #000; }
-.drop-target::after { content: 'Drop a picture to make a cutter, or a .cutter file to add it'; position: absolute; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--strong); background: var(--panel-bg); font: 700 14px var(--mono); }
+.drop-target::after { content: 'Drop an image to create a cutter, or a .cutter file to import it'; position: absolute; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--strong); background: var(--panel-bg); font: 700 14px var(--mono); }
 
 /* --- new-cutter card, banner, unequip --------------------------------------------------------------------- */
 .top-button.strong { border-color: var(--strong); background: var(--strong); color: var(--strong-ink); }
@@ -406,13 +406,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .folder-bar b { min-width: 0; max-width: 220px; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
 .folder-bar .name-edit { width: 200px; border-radius: var(--r); text-align: left; }
 .shape-card.folder-card .model-slot::after { display: none; }
-.folder-art { position: relative; display: block; width: 108px; height: 84px; margin: 28px 8px 0; border: 1.5px solid var(--line-2); border-radius: 3px 10px 10px 10px; background: var(--sel); }
-.folder-art::before { position: absolute; top: -9px; left: -1.5px; width: 44px; height: 9px; border: 1.5px solid var(--line-2); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--sel); content: ""; }
-.folder-grid { position: absolute; inset: 6px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
-.folder-grid img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
-.folder-count { position: absolute; right: 6px; bottom: 3px; z-index: 2; padding: 0 5px; border-radius: 99px; background: var(--strong); color: var(--strong-ink); font: 10px/16px var(--mono); }
-.shape-card.folder-card:hover .folder-art { border-color: var(--strong); }
-.shape-card.new-folder .model-slot { height: 84px; margin-top: 28px; border-radius: 10px; }
+.folder-art { position: relative; display: block; width: 92px; height: 66px; margin: 34px 8px 0; border: 2px solid var(--text-2); background: var(--sel); }
+.folder-art::before { position: absolute; top: -11px; left: -2px; width: 34px; height: 9px; border: 2px solid var(--text-2); border-bottom: 0; background: var(--sel); content: ""; }
+.folder-art::after { position: absolute; top: 11px; right: 0; left: 0; height: 2px; background: var(--text-2); opacity: .55; content: ""; }
+.folder-n { margin-top: 2px; color: var(--text-3); font-size: 11px; }
+.shape-card.folder-card:hover .folder-art { border-color: var(--text); background: var(--strong); }
+.shape-card.folder-card:hover .folder-art::before { border-color: var(--text); background: var(--strong); }
+.text-button.flat { border-color: transparent; }
+.text-button.flat:hover { border-color: var(--line-2); }
+.collectionbar input[type=search] { width: 140px; flex: 0 1 140px; min-width: 80px; height: 27px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--text); font-size: 12px; outline: none; }
+.collectionbar input[type=search]:focus { border-color: var(--strong); }
+.collectionbar input[type=search]::placeholder { color: var(--text-3); }
+.crumb-sep { color: var(--text-3); }
+.collection-count { margin-left: 0; }
+.folder-bar { flex: 0 1 auto; }
 .ctx-menu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--bg); box-shadow: 0 10px 28px #0009; }
 .ctx-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 2px; background: transparent; color: var(--text); font: 13px var(--sans); text-align: left; white-space: nowrap; }
 .ctx-menu button:hover { background: var(--strong); color: var(--strong-ink); }
@@ -434,3 +441,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .setting-row small#saveDirPath { display: inline-block; max-width: 330px; vertical-align: bottom; }
 .setting-row .text-button { padding: 5px 10px; }
 .setting-row .toggle { flex: none; }
+.categories[hidden], .text-button[hidden] { display: none; }

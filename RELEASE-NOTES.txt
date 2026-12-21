@@ -1,5 +1,8 @@
-Desktop Cookie Cutter 2.2.1
+Desktop Cookie Cutter 2.2.2
 
+- Screen recording: if macOS shows the switch as on but the app still cannot capture (this happens after reinstalling), press "Reset permission" in the top bar.
+- Folders now work like Cursor Rig: a small "+ Folder" button and a search box in the top bar, folders shown as regular tiles with an item count, and a Back / folder name path when a folder is open. The large "New folder" card is gone.
+- Interface text and tooltips reworded to be plain and functional.
 - New gingerbread man logo everywhere: app icon, menu bar icon and the header.
 - Settings now fits the window without scrolling.
 - Fix: the cutter no longer jumps off-centre on the very first stamp.

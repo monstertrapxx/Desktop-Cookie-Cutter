@@ -386,6 +386,16 @@ ipcMain.handle('invoke', async (_, type, data) => {
       if (process.platform === 'win32') shell.openExternal('ms-settings:privacy')
       else if (process.platform === 'darwin') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
       return true
+    case 'permission:reset': {      // macOS keeps the switch "on" for the OLD copy of the app after a reinstall; wipe that entry so the new copy can ask again
+      if (process.platform !== 'darwin') return false
+      let id = ''
+      try { id = (fs.readFileSync(path.resolve(process.execPath, '..', '..', 'Info.plist'), 'utf8').match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/) || [])[1] || '' } catch {}
+      if (!/^[\w.-]+$/.test(id)) return false
+      await new Promise(r => require('child_process').execFile('/usr/bin/tccutil', ['reset', 'ScreenCapture', id], () => r()))
+      await tryCapture()                                     // puts this copy back in the list with a fresh prompt
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
+      return true
+    }
     case 'permission:request': {
       await screenAllowed()                                  // gets this app into the Screen Recording list
       await new Promise(r => setTimeout(r, 600))             // let macOS show its own prompt first, if it is going to

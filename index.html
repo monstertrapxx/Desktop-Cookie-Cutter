@@ -17,34 +17,39 @@
         <button class="tab" data-view="favorites">Favorites</button>
       </nav>
       <span class="grow drag-region"></span>
-      <button class="top-button strong" id="importButton" title="Make your own cutter from a picture (PNG works best)">＋ New cutter</button>
+      <button class="top-button strong" id="importButton" title="Create a cutter from an image">＋ New cutter</button>
       <button class="window-button" id="settingsButton" aria-label="Settings">⚙</button>
-      <button class="window-button" id="minimizeWindow" aria-label="Hide window" title="Hide window (bring it back from the menu bar icon)">−</button>
+      <button class="window-button" id="minimizeWindow" aria-label="Hide window" title="Hide window (restore from the menu bar icon)">−</button>
       <button class="window-button close" id="closeWindow" aria-label="Quit" title="Quit">×</button>
     </header>
 
     <div class="banner" id="permissionBanner" hidden>
       <span id="bannerText"></span>
       <button class="text-button" id="bannerFinder" hidden>Show app in Finder</button>
+      <button class="text-button" id="bannerReset" hidden title="Use if the permission is enabled but capture still fails">Reset permission</button>
       <button class="text-button strong" id="bannerAction"></button>
     </div>
 
     <section class="view-panel" id="cuttersView">
       <div class="collectionbar">
         <div id="categories" class="categories"><button class="category active" data-category="All">All</button><button class="category" data-category="Basic">Basic</button><button class="category" data-category="Custom">Custom</button></div>
-        <span class="collection-note">Double-click a cutter to put it on your desktop · right-click to rename or share</span>
-        <div class="folder-bar" id="folderBar" hidden><button class="text-button" id="folderBack" title="Back to all cutters (drop a cutter here to take it out of the folder)">‹ Back</button><b id="folderTitle"></b><button class="text-button" id="folderRename">Rename</button><button class="text-button" id="folderShare" title="Save this folder as a .cutter file to share">Share pack…</button></div>
+        <div class="folder-bar" id="folderBar" hidden><button class="text-button" id="folderBack" title="Back to all cutters (drop a cutter here to remove it from the folder)">‹ Back</button><span class="crumb-sep">/</span><b id="folderTitle"></b></div>
+        <span class="grow"></span>
+        <button class="text-button flat" id="newFolderButton" title="Create a folder">+ Folder</button>
+        <button class="text-button flat" id="folderRename" title="Rename this folder" hidden>Rename</button>
+        <button class="text-button flat" id="folderShare" title="Export this folder as a .cutter file" hidden>Share pack…</button>
+        <input type="search" id="search" placeholder="Search all" aria-label="Search cutters" autocomplete="off" spellcheck="false" />
         <span class="collection-count" id="shapeCount">14</span>
-        <button class="text-button" id="openCutterFile" title="Add cutters from a .cutter file (you can also drop one on the window)">Open .cutter</button>
-        <button class="text-button" id="shareAll" title="Save all your own cutters and folders as one .cutter file">Share all…</button>
+        <button class="text-button" id="openCutterFile" title="Import a .cutter file (or drop it on the window)">Open .cutter</button>
+        <button class="text-button" id="shareAll" title="Export all custom cutters and folders as one .cutter file">Share all…</button>
       </div>
       <div class="gallery-viewport" id="galleryViewport"><div class="gallery-track" id="galleryTrack"></div></div>
       <footer class="controlbar">
         <div class="selected-label"><span class="selected-dot"></span><b id="selectedName">Gingerbread</b></div>
         <div class="control-group"><label for="sizeSlider">Size</label><button class="stepper" id="sizeMinus" title="Smaller">−</button><input id="sizeSlider" type="range" min="0" max="1000" step="1" value="594" aria-label="Size"/><button class="stepper" id="sizePlus" title="Larger">＋</button><span class="unit" id="sizeValue">320</span></div>
         <div class="control-group rotation-controls"><label>Rotate</label><button class="stepper" id="rotateLeft" title="Rotate left">↶</button><button class="stepper" id="rotateRight" title="Rotate right">↷</button><span class="unit wide" id="angleValue">0°</span></div>
-        <button class="text-button" id="unequipButton" title="Take the cutter off the desktop (Esc)" hidden>Unequip</button>
-        <button class="capture-button" id="captureButton" title="Capture (or double-click the desktop cutter)">Capture</button>
+        <button class="text-button" id="unequipButton" title="Remove the cutter from the desktop (Esc)" hidden>Unequip</button>
+        <button class="capture-button" id="captureButton" title="Capture the screen area under the cutter">Capture</button>
       </footer>
     </section>
 
@@ -63,7 +68,7 @@
       <div class="setting-row"><span>Appearance</span><span class="seg" id="theme"><button data-theme="dark">Dark</button><button data-theme="light">Light</button></span></div>
       <div class="setting-row"><span>Capture shortcut</span><kbd id="shortcutLabel">Ctrl + Shift + 7</kbd></div>
       <div class="setting-row" id="saveDirRow"><span>Save captures to <small id="saveDirPath"></small></span><span class="row-actions"><button class="text-button" id="chooseSaveDir">Choose folder…</button></span></div>
-      <div class="setting-row"><span>Skip the save window <small>(each capture is saved straight into that folder)</small></span><button class="toggle" id="autoSave" aria-pressed="false" aria-label="Skip the save window"></button></div>
+      <div class="setting-row"><span>Save without prompting <small>(captures go directly to the folder above)</small></span><button class="toggle" id="autoSave" aria-pressed="false" aria-label="Save without prompting"></button></div>
       <div class="setting-row" id="permissionRow"><span>Screen recording permission <small id="permissionStatus">Not checked</small></span><span class="row-actions"><button class="text-button" id="openPermissionSettings">Open settings</button></span></div>
       <div class="setting-row" id="updateRow"><span>Updates <small id="updateStatus">Not checked yet</small></span><span class="row-actions"><button class="text-button" id="checkUpdate">Check for updates</button><button class="text-button strong" id="applyUpdate" hidden>Update and restart</button></span></div>
       <pre class="update-notes" id="updateNotes" hidden></pre>
@@ -72,7 +77,7 @@
     <input type="file" id="importFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg" hidden />
 
     <section class="designer" id="designer" hidden>
-      <div class="section-heading"><b>Cutter designer</b><span class="d-hint">Paint over anything the outline got wrong</span></div>
+      <div class="section-heading"><b>Cutter designer</b><span class="d-hint">Add or erase parts of the outline with the brush</span></div>
       <div class="d-body">
         <div class="d-col">
           <div class="d-stage checker" id="dStage" data-tool="none"><canvas id="dSource" width="512" height="512"></canvas><i class="d-cursor" id="dCursor" hidden></i></div>
@@ -80,21 +85,21 @@
             <span class="seg"><label class="seg-label">Brush</label>
               <select id="dTool" aria-label="Brush"><option value="none">Off</option><option value="add">Add</option><option value="erase">Erase</option></select></span>
             <input id="dBrush" type="range" min="6" max="120" value="40" aria-label="Brush size" />
-            <button class="text-button" id="dFlip" title="Mirror the picture">Flip</button>
-            <button class="text-button" id="dReset" title="Undo all brush strokes">Reset brush</button>
+            <button class="text-button" id="dFlip" title="Flip the image horizontally">Flip</button>
+            <button class="text-button" id="dReset" title="Clear all brush strokes">Reset brush</button>
           </div>
         </div>
         <div class="d-col d-side">
           <div class="d-preview"><img id="dPreview" alt="Cutter preview" draggable="false"></div>
-          <label class="d-field"><span>Find the shape by</span>
+          <label class="d-field"><span>Detect shape by</span>
             <select id="dMode"><option value="auto">Auto</option><option value="alpha">Transparency</option><option value="background">Background colour</option><option value="dark">Dark shape</option><option value="light">Light shape</option></select>
             <em id="dModeUsed"></em></label>
           <label class="d-field"><span>Sensitivity</span><input id="dSens" type="range" min="2" max="98" value="50" /></label>
           <label class="d-field"><span>Smoothing</span><input id="dSmooth" type="range" min="0" max="100" value="25" /></label>
           <label class="d-check"><input type="checkbox" id="dLargest" checked /> Keep only the biggest piece</label>
-          <label class="d-check"><input type="checkbox" id="dFill" checked /> Fill holes (a cutter has only an outside edge)</label>
+          <label class="d-check"><input type="checkbox" id="dFill" checked /> Fill interior holes</label>
           <p class="d-warn" id="dError" hidden></p>
-          <p class="d-warn" id="dBusy" hidden>Very detailed outline. Thin or fiddly parts may not cut cleanly. More smoothing helps.</p>
+          <p class="d-warn" id="dBusy" hidden>High-detail outline. Thin parts may not cut cleanly. Increase smoothing.</p>
           <label class="d-field"><span>Name</span><input id="dName" type="text" maxlength="28" /></label>
           <div class="d-row d-actions"><button class="text-button" id="dChoose">Other picture…</button><span class="grow"></span><button class="text-button" id="dCancel">Cancel</button><button class="capture-button" id="dAdd">Add cutter</button></div>
         </div>

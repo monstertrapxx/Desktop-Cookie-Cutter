@@ -38,7 +38,7 @@ function commit(change) {
   } catch (e) { restore(before); status(e.message || 'That could not be saved', true); return {ok: false} }
 }
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, appVersion = ''
+let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, query = '', appVersion = ''
 const thumbs = new Map()
 
 const items = () => [...collection, ...lib.custom]
@@ -159,11 +159,9 @@ function folderCard(folder) {
   const card = document.createElement('div')
   card.className = 'shape-card folder-card'
   card.dataset.folder = folder.id
-  card.innerHTML = '<span class="model-slot"><span class="folder-art"><span class="folder-grid"></span><span class="folder-count"></span></span></span><span class="shape-name"></span>'
+  card.innerHTML = '<span class="model-slot"><span class="folder-art"></span></span><span class="shape-name"></span><span class="folder-n"></span>'
   card.querySelector('.shape-name').textContent = folder.name
-  card.querySelector('.folder-count').textContent = cutters.length
-  const grid = card.querySelector('.folder-grid')
-  for (const c of cutters.slice(0, 4)) { const img = document.createElement('img'); img.alt = ''; img.draggable = false; img.src = thumb(c); grid.append(img) }
+  card.querySelector('.folder-n').textContent = cutters.length === 1 ? '1 item' : cutters.length + ' items'
   card.title = 'Open this folder'
   card.addEventListener('click', () => openFolder(folder.id))
   card.append(cardButton('rename', '✎', 'Rename folder', () => renameFolder(folder.id)), cardButton('more', '⋯', 'More', e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(folder, r.left, r.bottom + 2) }))
@@ -182,6 +180,7 @@ function openFolder(id) {
 function closeFolder() { openFolderId = null; renderGallery() }
 
 function newFolder(withCutter = null) {
+  if (query) { query = ''; $('search').value = '' }
   const r = commit(() => { const f = org.addFolder(lib); if (withCutter) org.place(lib, withCutter, {folder: f.id}); return f })
   if (!r.ok) return
   if (withCutter) { renderGallery(); renderFavorites(); status('Moved into "' + r.value.name + '"'); return }
@@ -190,27 +189,28 @@ function newFolder(withCutter = null) {
 }
 
 function renderGallery() {
-  const open = openFolderId ? lib.folders.find(f => f.id === openFolderId) : null
-  if (openFolderId && !open) openFolderId = null
+  const searching = query.trim().length > 0
+  const open = !searching && openFolderId ? lib.folders.find(f => f.id === openFolderId) : null
+  if (openFolderId && !lib.folders.some(f => f.id === openFolderId)) openFolderId = null
   $('folderBar').hidden = !open
-  document.querySelector('.collection-note').hidden = Boolean(open)
+  $('categories').hidden = Boolean(open)
+  $('newFolderButton').hidden = Boolean(open)
+  $('folderRename').hidden = !open; $('folderShare').hidden = !open
   if (open) $('folderTitle').textContent = open.name
   const viewport = $('galleryViewport'), keep = viewport.scrollLeft, track = $('galleryTrack')
   track.replaceChildren()
-  const mineHere = open || category === 'All' || category === 'Custom'
-  if (mineHere) track.append(newCard('＋', 'New cutter', 'Make your own cutter from a picture', () => $('importFile').click()))
-  if (!open && mineHere) {
-    track.append(newCard('＋', 'New folder', 'Make a folder to keep cutters together. Drag cutters onto it.', () => newFolder(), 'new-folder'))
-    for (const f of lib.folders) track.append(folderCard(f))
-  }
+  const mineHere = !searching && (open || category === 'All' || category === 'Custom')
+  if (mineHere) track.append(newCard('＋', 'New cutter', 'Create a cutter from an image', () => $('importFile').click()))
+  if (!open && mineHere) for (const f of lib.folders) track.append(folderCard(f))
   let list
-  if (open) list = org.inside(lib, open)
+  if (searching) { const q = query.trim().toLowerCase(); list = items().filter(c => (c.name || '').toLowerCase().includes(q)) }
+  else if (open) list = org.inside(lib, open)
   else if (category === 'Basic') list = collection
   else if (category === 'Custom') list = org.loose(lib)
   else list = [...collection, ...org.loose(lib)]
   for (const item of list) track.append(cutterCard(item))
-  if (open && !list.length) { const hint = document.createElement('div'); hint.className = 'empty-state'; hint.textContent = 'Empty. Drag cutters here, or make a new one.'; track.append(hint) }
-  $('shapeCount').textContent = open ? list.length : category === 'Basic' ? collection.length : category === 'Custom' ? lib.custom.length : items().length
+  if (!list.length && (open || searching)) { const hint = document.createElement('div'); hint.className = 'empty-state'; hint.textContent = searching ? 'No matches.' : 'This folder is empty. Drag cutters here.'; track.append(hint) }
+  $('shapeCount').textContent = searching || open ? list.length : category === 'Basic' ? collection.length : category === 'Custom' ? lib.custom.length : items().length
   viewport.scrollLeft = keep
 }
 
@@ -269,7 +269,7 @@ async function share(name, cutters, folders) {
   try {
     const text = files.stringify(files.build({name, cutters, folders, app: appVersion}))
     const r = await api.invoke('cutter:save', {name, text})
-    if (r?.ok) status('Saved ' + r.name + '. Send it to a friend; they add it with Open .cutter or by dropping it on the window.')
+    if (r?.ok) status('Saved ' + r.name)
     else if (r?.error) status(r.error, true)
   } catch (e) { status('Could not save that file', true) }
 }
@@ -301,8 +301,8 @@ function importMany(list) {
   }
   const bits = []
   if (sum.added) bits.push(`Added ${sum.added} cutter${sum.added === 1 ? '' : 's'}` + (sum.folders ? ` and ${sum.folders} folder${sum.folders === 1 ? '' : 's'}` : ''))
-  else if (sum.had) bits.push('You already have everything in that file')
-  if (sum.added && sum.had) bits.push(`${sum.had} already here`)
+  else if (sum.had) bits.push('All cutters in that file already exist')
+  if (sum.added && sum.had) bits.push(`${sum.had} already present`)
   if (sum.skipped) bits.push(`${sum.skipped} could not be read`)
   if (errors.length) bits.push(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : ''))
   status(bits.join('. ') || 'Nothing to add', Boolean(errors.length) && !sum.added)
@@ -376,7 +376,7 @@ async function renderHistory() {
   if (!list.length) {
     const empty = document.createElement('div')
     empty.className = 'empty-state'
-    empty.textContent = 'No captures yet. Double-click the desktop cutter or press Capture.'
+    empty.textContent = 'No captures.'
     box.append(empty)
     return
   }
@@ -404,7 +404,7 @@ function renderFavorites() {
   if (!list.length) {
     const empty = document.createElement('div')
     empty.className = 'empty-state'
-    empty.textContent = 'No favorites yet. Hover a cutter and tap its star.'
+    empty.textContent = 'No favorites. Select the star on a cutter to add it.'
     box.append(empty)
     return
   }
@@ -461,8 +461,8 @@ function setTheme(theme) {
   document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.theme === next))
 }
 async function showPermission() {
-  if (api.platform !== 'darwin') { $('permissionStatus').textContent = 'Windows does not ask for this: nothing to allow'; return }
-  const labels = {granted: 'Allowed', denied: 'Not allowed', restricted: 'Restricted', 'not-determined': 'Not asked yet'}
+  if (api.platform !== 'darwin') { $('permissionStatus').textContent = 'Not required on Windows'; return }
+  const labels = {granted: 'Allowed', denied: 'Not allowed', restricted: 'Restricted', 'not-determined': 'Not requested'}
   const value = await api.invoke('permission')
   $('permissionStatus').textContent = labels[value] || 'Unknown'
 }
@@ -491,15 +491,17 @@ function renderBanner() {
   banner.hidden = permission === 'granted' && permissionStep === 'idle'
   $('bannerFinder').hidden = permissionStep !== 'waiting'
   $('bannerFinder').onclick = () => api.send('reveal-app')
+  $('bannerReset').hidden = permissionStep === 'restart'
+  $('bannerReset').onclick = async () => { permissionStep = 'waiting'; renderBanner(); await api.invoke('permission:reset'); watchPermission() }
   banner.classList.toggle('ok', permissionStep === 'restart')
   if (permissionStep === 'restart') {
-    text.textContent = 'Screen capture is on. Restart Desktop Cookie Cutter once to finish.'
+    text.textContent = 'Permission granted. Restart the app to apply it.'
     button.textContent = 'Restart now'; button.onclick = () => api.send('relaunch')
   } else if (permissionStep === 'waiting') {
-    text.textContent = `In the list that just opened, switch on ${who} (if it is already on, switch it off and on again). Not listed? Press the + under the list, then pick the app: use Show app in Finder to find it. This updates by itself.`
+    text.textContent = `Enable ${who} in the Screen Recording list. If it is not listed, select + and add the app (use Show app in Finder).`
     button.textContent = 'Open settings again'; button.onclick = () => api.invoke('permission:request')
   } else {
-    text.textContent = 'Desktop Cookie Cutter needs permission to see your screen so it can cut things out. Nothing is recorded or sent anywhere.'
+    text.textContent = 'Screen recording permission is required to capture the screen. No data is recorded or sent.'
     button.textContent = 'Allow screen capture'
     button.onclick = async () => { permissionStep = 'waiting'; renderBanner(); await api.invoke('permission:request'); watchPermission() }
   }
@@ -544,6 +546,9 @@ $('importButton').onclick = () => $('importFile').click()
 $('openCutterFile').onclick = openCutterFiles
 $('shareAll').onclick = shareAll
 $('folderBack').onclick = closeFolder
+$('newFolderButton').onclick = () => newFolder()
+$('search').addEventListener('input', e => { query = e.target.value; renderGallery(); $('galleryViewport').scrollLeft = 0 })
+$('search').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { query = ''; e.target.value = ''; renderGallery(); e.target.blur() } })
 dropTarget($('folderBack'), d => d.type === 'cutter', d => arrange(() => org.place(lib, d.id, {folder: null})))
 $('folderRename').onclick = () => renameFolder(openFolderId)
 $('folderShare').onclick = () => { const f = lib.folders.find(x => x.id === openFolderId); if (f) shareFolder(f) }
@@ -570,8 +575,8 @@ $('chooseSaveDir').onclick = async () => { const dir = await api.invoke('savedir
 $('autoSave').onclick = () => setAuto($('autoSave').getAttribute('aria-pressed') !== 'true')
 // --- updates ---
 const updateLabel = u => ({
-  unconfigured: 'Updates are not set up for this copy', idle: 'Not checked yet', checking: 'Checking…', uptodate: 'You have the newest version (' + u.current + ')',
-  available: 'Version ' + u.latest + ' is ready (you have ' + u.current + ')', downloading: 'Downloading… ' + Math.round((u.progress || 0) * 100) + '%',
+  unconfigured: 'Updates are not configured', idle: 'Not checked yet', checking: 'Checking…', uptodate: 'Up to date (' + u.current + ')',
+  available: 'Version ' + u.latest + ' available (installed: ' + u.current + ')', downloading: 'Downloading… ' + Math.round((u.progress || 0) * 100) + '%',
   installing: 'Installing…', ready: 'Installed. Restarting…', error: u.error || 'Could not check'
 }[u.status] || u.status)
 function showUpdate(u) {
@@ -608,7 +613,7 @@ api.listen((type, data) => {
   if (type === 'saved') { status('Saved ' + data.name); renderHistory() }
   if (type === 'error') status(data, true)
   if (type === 'update:state') showUpdate(data)
-  if (type === 'permission-needed') { permissionStep = 'idle'; permission = 'denied'; renderBanner(); status('Allow screen capture first (bar at the top)', true) }
+  if (type === 'permission-needed') { permissionStep = 'idle'; permission = 'denied'; renderBanner(); status('Screen recording permission is required (see the bar at the top)', true) }
 })
 
 if (api.platform !== 'darwin') $('openPermissionSettings').textContent = 'Open privacy settings'
