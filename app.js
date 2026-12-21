@@ -38,7 +38,7 @@ function commit(change) {
   } catch (e) { restore(before); status(e.message || 'That could not be saved', true); return {ok: false} }
 }
 let favorites = read('favorites', [])
-let category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, pickedFolder = null, query = '', appVersion = '', appSource = '', lastUpdate = null
+let appWhere = '', category = 'All', view = 'cutters', selectedId = read('selected', 'heart'), cutterOn = false, openFolderId = null, pickedFolder = null, query = '', appVersion = '', appSource = '', lastUpdate = null
 const thumbs = new Map()
 
 const items = () => [...collection, ...lib.custom]
@@ -661,6 +661,7 @@ const updateLabel = u => ({
 }[u.status] || u.status)
 function showUpdate(u) {
   lastUpdate = u
+  $('updateStatus').title = appWhere ? 'Running from: ' + appWhere : ''
   $('updateStatus').textContent = (appVersion ? appVersion + (appSource ? ' (' + appSource + ')' : '') + ' · ' : '') + updateLabel(u) + (u.status === 'available' && u.error ? ' · ' + u.error : '')
   const busy = ['checking', 'downloading', 'installing', 'ready'].includes(u.status)
   $('checkUpdate').disabled = busy; $('applyUpdate').hidden = u.status !== 'available'
@@ -685,7 +686,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'F2' && view === 'cutters' && $('designer').hidden) { const c = lib.custom.find(x => x.id === selectedId); if (c) renameCutter(c.id); return }
   if (e.key === 'Escape' && cutterOn && $('designer').hidden) api.send('hide')
 })
-api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = (a?.source || '') + (a?.skipped ? '; ' + a.skipped : ''); if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
+api.invoke('about').then(a => { appVersion = a?.version || ''; appSource = (a?.source || '') + (a?.skipped ? '; ' + a.skipped : ''); appWhere = a?.where || ''; if (lastUpdate) showUpdate(lastUpdate) }).catch(() => {})
 
 api.listen((type, data) => {
   if (type === 'files') importMany(data)

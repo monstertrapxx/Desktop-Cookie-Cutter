@@ -366,7 +366,7 @@ function createLibrary() {
   })
   library.setAlwaysOnTop(true, 'floating')
   library.loadFile(path.join(__dirname, 'index.html'))
-  library.once('ready-to-show', () => { library.show(); setTimeout(() => { try { markGood() } catch {} }, 3000) })
+  library.once('ready-to-show', () => library.show())
   library.on('closed', () => app.quit())
 }
 
@@ -445,7 +445,7 @@ ipcMain.handle('invoke', async (_, type, data) => {
       if (!app.isPackaged) { const st = upd.getState(); if (st.url) shell.openExternal(st.url); return st }     // running from the source folder: never overwrite your own code
       const st = await upd.apply(); if (st.status === 'ready') setTimeout(() => upd.restart(), 1500); return st }
     case 'update:open': { const u = String(data || ''); if (/^https:\/\/github\.com\//i.test(u)) shell.openExternal(u); return true }
-    case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO, source: global.__DCC_OVERLAY ? 'downloaded update' : app.isPackaged ? 'installed app' : 'source folder', skipped: global.__DCC_SKIPPED || ''}
+    case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO, source: global.__DCC_OVERLAY ? 'downloaded update' : app.isPackaged ? 'installed app' : 'source folder', skipped: global.__DCC_SKIPPED || '', where: app.isPackaged ? process.execPath : __dirname}
     case 'capture:info': return {canHide, keepVisible: hideFromCapture}
     case 'permission:who': return process.env.DCC_VIA === 'Terminal' ? 'Terminal' : 'Desktop Cookie Cutter'
     case 'permission:open':       // the system's own privacy page (Windows has no per-app screen recording switch)
@@ -516,6 +516,7 @@ ipcMain.handle('invoke', async (_, type, data) => {
 })
 
 app.whenReady().then(() => {
+  markGood()        // this version got far enough to run: it is not a failed start, however quickly the app is opened and closed
   createOverlay()
   createLibrary()
   createTray()
