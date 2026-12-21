@@ -392,8 +392,8 @@ ipcMain.on('action', (event, type, data) => {
       break
     }
     case 'wheel':
-      if (data.rotate) state.angle = Math.min(180, Math.max(-180, state.angle - data.delta * 5))
-      else state.size = Math.min(960, Math.max(64, Math.round(state.size * (data.delta > 0 ? 1 / 1.06 : 1.06))))
+      if (!data.rotate) break                      // scrolling no longer resizes the cutter; size is set in the window
+      state.angle = Math.min(180, Math.max(-180, state.angle - data.delta * 5))
       send(library, 'adjust', {size: state.size, angle: state.angle})
       refresh()
       break

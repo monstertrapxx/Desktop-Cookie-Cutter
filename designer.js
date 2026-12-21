@@ -19,7 +19,7 @@ const wg = work.getContext('2d', {willReadFrequently: true})
 
 const opts = () => ({
   mode: $('dMode').value, sens: +$('dSens').value / 100, smooth: +$('dSmooth').value / 100,
-  largest: $('dLargest').checked, fill: $('dFill').checked
+  largest: $('dLargest').checked, fill: true
 })
 
 // --- loading -----------------------------------------------------------------------------------------------
@@ -61,7 +61,7 @@ export async function open(file, cb) {
   wg.drawImage(image, rect.x, rect.y, rect.w, rect.h)
   edits = new Uint8Array(N * N)
   $('dMode').value = 'auto'; $('dSens').value = 50; $('dSmooth').value = 25
-  $('dLargest').checked = true; $('dFill').checked = true
+  $('dLargest').checked = true
   $('designer').hidden = false
   callbacks.shown?.(true)
   detect()
@@ -201,7 +201,7 @@ function add() {
 }
 
 export function init() {
-  for (const id of ['dMode', 'dSens', 'dLargest', 'dFill']) $(id).addEventListener('input', () => schedule(true))
+  for (const id of ['dMode', 'dSens', 'dLargest']) $(id).addEventListener('input', () => schedule(true))
   $('dSmooth').addEventListener('input', () => schedule(false))
   $('dTool').addEventListener('change', () => { $('dStage').dataset.tool = $('dTool').value })
   $('dFlip').onclick = flip

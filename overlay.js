@@ -154,6 +154,6 @@ window.onpointerdown = e => { if (e.button === 0) { document.body.setPointerCapt
 window.onlostpointercapture = () => desktop.send('drag', false)
 window.onpointerup = () => desktop.send('drag', false)
 window.ondblclick = () => desktop.send('capture')
-window.onwheel = e => desktop.send('wheel', {rotate: e.shiftKey, delta: Math.sign(e.deltaY || e.deltaX)})
+window.onwheel = e => { if (e.shiftKey) desktop.send('wheel', {rotate: true, delta: Math.sign(e.deltaY || e.deltaX)}) }     // Shift + scroll rotates; scrolling alone does nothing
 window.onresize = () => layout(model?.width || innerWidth)
 desktop.send('ready')

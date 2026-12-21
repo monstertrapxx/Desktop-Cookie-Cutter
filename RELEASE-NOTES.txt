@@ -1,5 +1,7 @@
-Desktop Cookie Cutter 2.2.9
+Desktop Cookie Cutter 2.2.11
 
+- Scrolling or pinching on the cutter no longer resizes it. Size is set with the slider and buttons in the window. Shift + scroll still rotates.
+- Editor: removed the "Fill interior holes" option. It had no effect on the finished cutter.
 - Horse added to the end of the Stock folder.
 - .cutter files open in the app: double-click one, drag it onto the app icon, or use Open with. If the app is already open, the file is added there.
 - .cutter files show the app icon. Windows sets this up by itself the first time the app runs. On Mac it needs this version installed as a new download (the in-app update cannot change it).
