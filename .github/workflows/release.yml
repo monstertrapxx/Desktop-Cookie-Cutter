@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, platform: darwin, arch: arm64, icon: icon.icns, native: '', asset: Desktop-Cookie-Cutter-Mac-Apple-Silicon.zip }
-          - { os: macos-14, platform: darwin, arch: x64, icon: icon.icns, native: canvas-darwin-x64, asset: Desktop-Cookie-Cutter-Mac-Intel.zip }
+          - { os: macos-15-intel, platform: darwin, arch: arm64, icon: icon.icns, native: canvas-darwin-arm64, asset: Desktop-Cookie-Cutter-Mac-Apple-Silicon.zip }
+          - { os: macos-15-intel, platform: darwin, arch: x64, icon: icon.icns, native: '', asset: Desktop-Cookie-Cutter-Mac-Intel.zip }
           - { os: windows-latest, platform: win32, arch: x64, icon: icon.ico, native: '', asset: Desktop-Cookie-Cutter-Windows.zip }
     runs-on: ${{ matrix.os }}
     steps:
