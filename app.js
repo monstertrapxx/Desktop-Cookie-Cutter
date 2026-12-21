@@ -432,19 +432,21 @@ async function renderHistory() {
     return
   }
   for (const item of list) {
-    const row = document.createElement('div')
-    row.className = 'history-item'
-    const img = document.createElement('img'); img.src = item.thumbnail; img.alt = ''
-    const label = document.createElement('div'); label.className = 'when'
-    label.innerHTML = '<span class="name"></span><small></small>'
-    label.querySelector('.name').textContent = item.name
-    label.querySelector('small').textContent = when(item.created)
+    const card = document.createElement('div')
+    card.className = 'recent-card'
+    const img = document.createElement('img'); img.src = item.thumbnail; img.alt = ''; img.loading = 'lazy'
+    const info = document.createElement('div'); info.className = 'recent-info'
+    info.innerHTML = '<span class="name"></span><small></small>'
+    info.querySelector('.name').textContent = item.name
+    info.querySelector('small').textContent = when(item.created)
+    const actions = document.createElement('div'); actions.className = 'recent-actions'
     const save = document.createElement('button'); save.className = 'text-button'; save.textContent = 'Save PNG'
     save.onclick = async () => { if (await api.invoke('history:export', item.id)) status('Saved') }
     const del = document.createElement('button'); del.className = 'text-button'; del.textContent = 'Delete'
     del.onclick = async () => { await api.invoke('history:delete', item.id); renderHistory() }
-    row.append(img, label, save, del)
-    box.append(row)
+    actions.append(save, del)
+    card.append(img, info, actions)
+    box.append(card)
   }
 }
 
