@@ -406,7 +406,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .folder-bar b { min-width: 0; max-width: 220px; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
 .folder-bar .name-edit { width: 200px; border-radius: var(--r); text-align: left; }
 .shape-card.folder-card .model-slot::after { display: none; }
-.folder-art { position: relative; display: block; width: 92px; height: 66px; margin: 34px 8px 0; border: 2px solid var(--text-2); background: var(--sel); }
+.folder-art { position: relative; display: block; width: 92px; height: 66px; margin: 34px auto 0; border: 2px solid var(--text-2); background: var(--sel); }
 .folder-art::before { position: absolute; top: -11px; left: -2px; width: 34px; height: 9px; border: 2px solid var(--text-2); border-bottom: 0; background: var(--sel); content: ""; }
 .folder-art::after { position: absolute; top: 11px; right: 0; left: 0; height: 2px; background: var(--text-2); opacity: .55; content: ""; }
 .folder-n { margin-top: 2px; color: var(--text-3); font-size: 11px; }

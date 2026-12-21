@@ -145,7 +145,7 @@ export function createView(canvas, {preserve = false} = {}) {
     return {scale: s, up: d * (s - 1)}
   }
 
-  function draw({pixels, span, angle = 0, lift = 0, alpha = 1, piece = null, tilt = VIEW.tilt}) {
+  function draw({pixels, span, angle = 0, lift = 0, alpha = 1, piece = null, tilt = VIEW.tilt, turn = null}) {
     if (!current) return
     // The camera's distance is fixed, so the cutter always has the same perspective whatever size the window happens to be;
     // a bigger or smaller window just shows more or less of the same picture.
@@ -157,7 +157,15 @@ export function createView(canvas, {preserve = false} = {}) {
     camera.setViewOffset(pixels, pixels, 0, -d * pixels / span, pixels, pixels)
     camera.updateProjectionMatrix()
     current.rotation.z = -angle * rad
-    current.position.z = lift - VIEW.ref; material.clippingPlanes[0].constant = VIEW.ref + .0008
+    current.position.set(0, 0, lift - VIEW.ref); material.clippingPlanes[0].constant = VIEW.ref + .0008
+    current.rotation.x = 0
+    if (turn !== null) {
+      // library pictures: the camera stays still, looking straight down, and the cutter itself tips about its own middle
+      const h = WALL.height / 2, a = -turn * rad
+      current.rotation.x = a
+      current.position.set(0, h * Math.sin(a), h * (1 - Math.cos(a)))
+      material.clippingPlanes[0].constant = 5          // nothing is hidden below the screen in a picture of its own
+    }
     const fade = alpha < .999
     if (material.transparent !== fade) { material.transparent = fade; material.needsUpdate = true }
     material.opacity = alpha
@@ -207,6 +215,6 @@ let shared
 export function preview(points, pixels = 260, tilt = VIEW.tilt) {
   shared ||= createView(document.createElement('canvas'), {preserve: true})
   shared.setShape(points)
-  shared.draw({pixels, span: SPAN.preview, tilt})
+  shared.draw({pixels, span: SPAN.preview, tilt: 0, turn: tilt})
   return shared.canvas.toDataURL('image/png')
 }

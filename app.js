@@ -45,7 +45,7 @@ const items = () => [...collection, ...lib.custom]
 const current = () => items().find(x => x.id === selectedId) || items()[0]
 // Each library picture has a few frames between the angled view and the straight-on view. The selected cutter, and the one under
 // the mouse, tilt up to face you; the rest rest at an angle. Frames are drawn the first time they are needed.
-const TILTS = [28, 21, 14, 7, 0]
+const TILTS = [28, 23, 18, 14, 9, 5, 0]
 const FACE = TILTS.length - 1
 const frame = (item, k) => { const key = item.id + ':' + k; if (!thumbs.has(key)) thumbs.set(key, preview(item.points, 240, TILTS[k])); return thumbs.get(key) }
 const thumb = item => frame(item, 0)
@@ -58,7 +58,7 @@ function tiltCard(card) {
     if (card._k === card._target) { clearInterval(card._timer); card._timer = 0; return }
     card._k += Math.sign(card._target - card._k)
     card._img.src = frame(card._item, card._k)
-  }, 40)
+  }, 28)
 }
 // Pictures of the cutters are drawn only when their card is about to be seen, so a big library opens at once.
 const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {

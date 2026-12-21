@@ -1,6 +1,6 @@
 {
   "name": "desktop-cookie-cutter",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "description": "Shaped desktop screenshots with transparent PNG export",
   "main": "main.js",
   "scripts": {
