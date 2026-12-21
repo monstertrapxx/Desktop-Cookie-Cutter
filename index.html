@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Desktop Cookie Cutter</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="window" id="window">
+    <header class="topbar">
+      <div class="brand drag-region"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.2a5.1 5.1 0 0 1 4.9 6.6l3.6 1.2a2.1 2.1 0 0 1 0 4l-3.1 1-1 3.1a2.1 2.1 0 0 1-4 0l-1-3.1-3.1-1a2.1 2.1 0 0 1 0-4l3.1-1A5.1 5.1 0 0 1 12 3.2Z"/></svg></span><b>DESKTOP COOKIE CUTTER</b></div>
+      <nav class="tabs seg" aria-label="Views">
+        <button class="tab active" data-view="cutters">Cutters</button>
+        <button class="tab" data-view="recent">Recent <span id="recentCount">0</span></button>
+        <button class="tab" data-view="favorites">Favorites</button>
+      </nav>
+      <span class="grow drag-region"></span>
+      <button class="top-button strong" id="importButton" title="Make your own cutter from a picture (PNG works best)">＋ New cutter</button>
+      <button class="window-button" id="settingsButton" aria-label="Settings">⚙</button>
+      <button class="window-button" id="minimizeWindow" aria-label="Hide window" title="Hide window (bring it back from the menu bar icon)">−</button>
+      <button class="window-button close" id="closeWindow" aria-label="Quit" title="Quit">×</button>
+    </header>
+
+    <div class="banner" id="permissionBanner" hidden>
+      <span id="bannerText"></span>
+      <button class="text-button" id="bannerFinder" hidden>Show app in Finder</button>
+      <button class="text-button strong" id="bannerAction"></button>
+    </div>
+
+    <section class="view-panel" id="cuttersView">
+      <div class="collectionbar">
+        <div id="categories" class="categories"><button class="category active" data-category="All">All</button><button class="category" data-category="Basic">Basic</button><button class="category" data-category="Seasonal">Seasonal</button><button class="category" data-category="Custom">Custom</button></div>
+        <span class="collection-note">Double-click the desktop cutter to punch out a capture</span>
+        <span class="collection-count" id="shapeCount">14</span>
+      </div>
+      <div class="gallery-viewport" id="galleryViewport"><div class="gallery-track" id="galleryTrack"></div></div>
+      <footer class="controlbar">
+        <div class="selected-label"><span class="selected-dot"></span><b id="selectedName">Gingerbread</b></div>
+        <div class="control-group"><label for="sizeSlider">Size</label><button class="stepper" id="sizeMinus" title="Smaller">−</button><input id="sizeSlider" type="range" min="64" max="960" value="320"/><button class="stepper" id="sizePlus" title="Larger">＋</button><span class="unit" id="sizeValue">320</span></div>
+        <div class="control-group rotation-controls"><label>Rotate</label><button class="stepper" id="rotateLeft" title="Rotate left">↶</button><button class="stepper" id="rotateRight" title="Rotate right">↷</button><span class="unit wide" id="angleValue">0°</span></div>
+        <button class="text-button" id="unequipButton" title="Take the cutter off the desktop (Esc)" hidden>Unequip</button>
+        <button class="capture-button" id="captureButton" title="Capture (or double-click the desktop cutter)">Capture</button>
+      </footer>
+    </section>
+
+    <section class="view-panel secondary-view" id="recentView" hidden>
+      <div class="section-heading"><b>Recent captures</b><button class="text-button" id="clearHistory">Clear</button></div>
+      <div class="recent-list" id="historyList"></div>
+    </section>
+
+    <section class="view-panel secondary-view" id="favoritesView" hidden>
+      <div class="section-heading"><b>Favorites</b></div>
+      <div class="favorites-list" id="favoritesList"></div>
+    </section>
+
+    <section class="view-panel settings-view" id="settingsView" hidden>
+      <div class="section-heading"><b>Settings</b></div>
+      <div class="setting-row"><span>Appearance</span><span class="seg" id="theme"><button data-theme="dark">Dark</button><button data-theme="light">Light</button></span></div>
+      <div class="setting-row"><span>Capture shortcut</span><kbd id="shortcutLabel">Ctrl + Shift + 7</kbd></div>
+      <div class="setting-row"><span>Save captures straight to Pictures</span><button class="toggle" id="autoSave" aria-pressed="false" aria-label="Save captures straight to Pictures"></button></div>
+      <div class="setting-row" id="keepVisibleRow"><span>Keep the cutter in place while capturing <small>(turn off if the cut-out shows part of the cutter)</small></span><button class="toggle" id="keepVisible" aria-pressed="true" aria-label="Keep the cutter in place while capturing"></button></div>
+      <div class="setting-row"><span>Desktop cutter <span class="state-pill" id="cutterState"><i></i><span>Hidden</span></span></span><button class="text-button" id="hideCutter">Unequip cutter</button></div>
+      <div class="setting-row" id="permissionRow"><span>Screen recording permission</span><span id="permissionStatus">Not checked</span></div>
+      <p class="permission-help" id="macPermissionHelp">The first time, Desktop Cookie Cutter asks to see your screen so it can cut things out. Press <b>Allow screen capture</b> in the bar at the top of the window and switch it on in the list that opens. Nothing is recorded or sent anywhere: captures only happen when you press Capture, and only the cut-out piece is saved.</p>
+      <button class="text-button" id="openPermissionSettings">Open Screen Recording Settings</button>
+    </section>
+
+    <input type="file" id="importFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg" hidden />
+
+    <section class="designer" id="designer" hidden>
+      <div class="section-heading"><b>Cutter designer</b><span class="d-hint">Paint over anything the outline got wrong</span></div>
+      <div class="d-body">
+        <div class="d-col">
+          <div class="d-stage checker" id="dStage" data-tool="none"><canvas id="dSource" width="512" height="512"></canvas><i class="d-cursor" id="dCursor" hidden></i></div>
+          <div class="d-row">
+            <span class="seg"><label class="seg-label">Brush</label>
+              <select id="dTool" aria-label="Brush"><option value="none">Off</option><option value="add">Add</option><option value="erase">Erase</option></select></span>
+            <input id="dBrush" type="range" min="6" max="120" value="40" aria-label="Brush size" />
+            <button class="text-button" id="dFlip" title="Mirror the picture">Flip</button>
+            <button class="text-button" id="dReset" title="Undo all brush strokes">Reset brush</button>
+          </div>
+        </div>
+        <div class="d-col d-side">
+          <div class="d-preview"><img id="dPreview" alt="Cutter preview" draggable="false"></div>
+          <label class="d-field"><span>Find the shape by</span>
+            <select id="dMode"><option value="auto">Auto</option><option value="alpha">Transparency</option><option value="background">Background colour</option><option value="dark">Dark shape</option><option value="light">Light shape</option></select>
+            <em id="dModeUsed"></em></label>
+          <label class="d-field"><span>Sensitivity</span><input id="dSens" type="range" min="2" max="98" value="50" /></label>
+          <label class="d-field"><span>Smoothing</span><input id="dSmooth" type="range" min="0" max="100" value="25" /></label>
+          <label class="d-check"><input type="checkbox" id="dLargest" checked /> Keep only the biggest piece</label>
+          <label class="d-check"><input type="checkbox" id="dFill" checked /> Fill holes (a cutter has only an outside edge)</label>
+          <p class="d-warn" id="dError" hidden></p>
+          <p class="d-warn" id="dBusy" hidden>Very detailed outline. Thin or fiddly parts may not cut cleanly. More smoothing helps.</p>
+          <label class="d-field"><span>Name</span><input id="dName" type="text" maxlength="28" /></label>
+          <div class="d-row d-actions"><button class="text-button" id="dChoose">Other picture…</button><span class="grow"></span><button class="text-button" id="dCancel">Cancel</button><button class="capture-button" id="dAdd">Add cutter</button></div>
+        </div>
+      </div>
+    </section>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

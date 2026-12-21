@@ -1,0 +1,339 @@
+const {app, BrowserWindow, screen, ipcMain, dialog, globalShortcut, systemPreferences, desktopCapturer, shell, nativeImage, Tray, Menu} = require('electron')
+const fs = require('node:fs')
+const path = require('node:path')
+const {createCanvas} = require('@napi-rs/canvas')
+const {capture, contour} = require('./capture')
+
+const REACH = 1                  // the cutter window reaches this many cutter-sizes from its centre (SPAN.overlay in metal.js is twice this)
+const state = {size: 320, angle: 0}
+let library, overlay, ready = false, active = false, busy = false, auto = false, drag, shape, interactive = false
+const waiting = new Map()
+const hit = createCanvas(1, 1).getContext('2d')
+const send = (win, type, data) => { if (win && !win.isDestroyed()) win.webContents.send('update', type, data) }
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+// keep saved cutters, favourites and recent captures from earlier builds that were called just "Cookie Cutter"
+app.setPath('userData', path.join(app.getPath('appData'), 'Cookie Cutter'))
+const history = () => path.join(app.getPath('userData'), 'history')
+const shortcut = 'CommandOrControl+Shift+7'
+// Windows, and macOS up to 14, honour "leave this window out of screen captures". Newer macOS ignores it, so there
+// the cutter has to blink out for the instant of the capture instead.
+const canHide = process.platform === 'win32' || (process.platform === 'darwin' && Number(process.getSystemVersion().split('.')[0]) < 15)
+let hideFromCapture = canHide
+
+// --- the desktop cutter ----------------------------------------------------------------------------
+
+function place() {
+  const width = 2 * Math.round(state.size * REACH)
+  overlay.setBounds({width, height: width, x: Math.round(state.x - width / 2), y: Math.round(state.y - width / 2)})
+  const b = overlay.getBounds()
+  state.x = b.x + b.width / 2; state.y = b.y + b.height / 2
+  shape = contour(state)
+}
+
+function refresh(full = false) {
+  if (!active || !ready) return
+  place()
+  send(overlay, 'model', {size: state.size, angle: state.angle, points: full ? state.item.points : null})
+  if (!overlay.isVisible()) overlay.showInactive()
+}
+
+function activate() {
+  if (!state.item) return
+  if (!active) {
+    const b = library.getBounds(), d = screen.getDisplayMatching(b).workArea
+    state.x = Math.round(Math.min(d.x + d.width - state.size / 2 - 20, b.x + b.width + state.size / 2 + 30))
+    state.y = Math.round(d.y + d.height / 2)
+    active = true
+  }
+  refresh(true)
+  send(library, 'cutter', true)
+  updateTray()
+}
+
+function hideCutter() {
+  active = false; drag = null; interactive = false
+  overlay.hide()
+  send(library, 'cutter', false)
+  updateTray()
+}
+
+// Only the metal rim takes the mouse; everything else on the cutter window lets clicks fall through.
+function pointer() {
+  if (!active || busy || !ready) return
+  const p = screen.getCursorScreenPoint()
+  if (drag) {
+    if (state.x !== p.x + drag.x || state.y !== p.y + drag.y) { state.x = p.x + drag.x; state.y = p.y + drag.y; place() }
+    return
+  }
+  const {left, right, top, bottom, path: outline} = shape
+  hit.lineWidth = 18 + state.size * .04
+  const r = hit.lineWidth
+  const over = p.x >= left - r && p.x <= right + r && p.y >= top - r && p.y <= bottom + r && hit.isPointInStroke(outline, p.x, p.y)
+  if (over !== interactive) { interactive = over; overlay.setIgnoreMouseEvents(!over) }
+}
+
+// --- the cut ---------------------------------------------------------------------------------------------
+
+// Ask the cutter window to do something and wait for it to say it is finished.
+function ask(type, data, reply, limit) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiting.delete(reply); reject(Error('The cutter did not respond.')) }, limit)
+    waiting.set(reply, error => { clearTimeout(timer); error ? reject(Error(error)) : resolve() })
+    send(overlay, type, data)
+  })
+}
+
+async function save(png, name) {
+  const defaultPath = path.join(app.getPath('pictures'), `${name} ${Date.now()}.png`)
+  const opts = {title: 'Save PNG', defaultPath, filters: [{name: 'PNG', extensions: ['png']}]}
+  let dest = defaultPath
+  if (!auto) {
+    const parent = library && library.isVisible() ? library : null
+    dest = (await (parent ? dialog.showSaveDialog(parent, opts) : dialog.showSaveDialog(opts))).filePath
+  }
+  if (!dest) return null
+  fs.writeFileSync(dest, png)
+  fs.mkdirSync(history(), {recursive: true})
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  fs.writeFileSync(path.join(history(), id + '.png'), png)
+  fs.writeFileSync(path.join(history(), id + '.json'), JSON.stringify({id, name, created: Date.now(), file: id + '.png'}))
+  return {id, name}
+}
+
+// macOS only lets an app capture the screen once the person has switched it on. Asking once registers the app in
+// the Screen Recording list; the library window then walks them through the rest (see app.js).
+// A real (tiny) capture of the screen and windows: this is what makes macOS list the app under Screen Recording
+// and show its own "would like to record this computer's screen" prompt. A 1x1 thumbnail did not do it.
+async function tryCapture() {
+  for (let i = 0; i < 2; i++) await desktopCapturer.getSources({types: ['screen', 'window'], thumbnailSize: {width: 96, height: 96}}).catch(() => {})
+}
+const screenStatus = () => process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted'
+async function screenAllowed() {
+  if (screenStatus() === 'granted') return true
+  await tryCapture()
+  return screenStatus() === 'granted'
+}
+
+function showLibraryWindow() {
+  if (!library || library.isDestroyed()) return
+  if (library.isMinimized()) library.restore()
+  library.show(); library.focus()
+}
+
+async function stamp() {
+  if (busy || !state.item) return
+  if (!active) { activate(); return }
+  if (!(await screenAllowed())) { showLibraryWindow(); send(library, 'permission-needed'); return }
+  busy = true; drag = null; interactive = false
+  send(library, 'busy', true)
+  const showLibrary = library.isVisible() && !library.isMinimized()
+  let saved = null
+  try {
+    if (showLibrary) library.hide()
+    overlay.setIgnoreMouseEvents(true)
+    // The cutter stays exactly where it is. Where the system lets us, its window is simply left out of the
+    // capture; elsewhere it blinks out in place for the instant the screen is grabbed. It never lifts away.
+    if (hideFromCapture) { overlay.setContentProtection(true); await delay(120) }
+    else { await ask('wind', null, 'cleared', 3000); await delay(70) }
+    let piece
+    try { piece = await capture(state) } finally { if (hideFromCapture) overlay.setContentProtection(false) }
+    const b = overlay.getBounds()
+    await ask('strike', {png: piece.png, fromHidden: !hideFromCapture, rect: {x: piece.x - b.x, y: piece.y - b.y, w: piece.width, h: piece.height}}, 'held', 9000)
+    // the cutter is now hanging in the air with the piece inside it: this is when the save window opens
+    if (showLibrary) library.show()
+    saved = await save(piece.png, state.item.name)
+    await ask('release', {saved: Boolean(saved)}, 'done', 4000)
+  } catch (error) {
+    send(overlay, 'rest')
+    if (showLibrary) library.show()
+    showLibraryWindow()
+    send(library, 'error', error.message)
+  } finally {
+    if (showLibrary && !library.isDestroyed() && !library.isVisible()) library.show()
+    busy = false
+    send(library, 'busy', false)
+    if (saved) send(library, 'saved', saved)
+  }
+}
+
+// --- windows ---------------------------------------------------------------------------------------------
+
+// --- menu bar icon: bring the window back, unequip the cutter, quit ------------------------------------------
+
+let tray
+function trayMenu() {
+  const visible = library && !library.isDestroyed() && library.isVisible()
+  return Menu.buildFromTemplate([
+    {label: visible ? 'Hide window' : 'Show window', click: () => visible ? library.hide() : showLibraryWindow()},
+    {label: 'Unequip cutter', enabled: active, click: hideCutter},
+    {label: 'Capture now  (' + (process.platform === 'darwin' ? '⌘⇧7' : 'Ctrl+Shift+7') + ')', enabled: active, click: stamp},
+    {type: 'separator'},
+    {label: 'Quit Desktop Cookie Cutter', click: () => app.quit()}
+  ])
+}
+const updateTray = () => tray?.setContextMenu(trayMenu())
+function createTray() {
+  const image = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png'))
+  if (process.platform === 'darwin') image.setTemplateImage(true)
+  tray = new Tray(image)
+  tray.setToolTip('Desktop Cookie Cutter')
+  tray.on('click', () => { if (process.platform !== 'darwin') (library.isVisible() ? library.hide() : showLibraryWindow()) })
+  updateTray()
+  for (const e of ['show', 'hide']) library.on(e, updateTray)
+}
+
+function createLibrary() {
+  const a = screen.getPrimaryDisplay().workArea
+  library = new BrowserWindow({
+    x: a.x + Math.max(0, a.width - 800), y: a.y + 40, width: 780, height: 430, minWidth: 640, minHeight: 380,
+    show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+    resizable: true, maximizable: false, alwaysOnTop: true, title: 'Desktop Cookie Cutter',
+    webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true}
+  })
+  library.setAlwaysOnTop(true, 'floating')
+  library.loadFile('index.html')
+  library.once('ready-to-show', () => library.show())
+  library.on('closed', () => app.quit())
+}
+
+function createOverlay() {
+  overlay = new BrowserWindow({
+    show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, skipTaskbar: true,
+    focusable: false, resizable: false, enableLargerThanScreen: true, alwaysOnTop: true,
+    webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true, backgroundThrottling: false}
+  })
+  overlay.setAlwaysOnTop(true, 'screen-saver')
+  overlay.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true})
+  overlay.setIgnoreMouseEvents(true)
+  overlay.loadFile('overlay.html')
+}
+
+ipcMain.on('action', (event, type, data) => {
+  if (event.sender === overlay?.webContents) {
+    switch (type) {
+      case 'ready': ready = true; refresh(true); return
+      case 'cleared': case 'held': case 'done': waiting.get(type)?.(data); waiting.delete(type); return
+    }
+  }
+  if (type === 'closeBtn') return app.quit()
+  if (busy) return
+  switch (type) {
+    case 'initial': state.item = data; break
+    case 'select': state.item = data; activate(); break
+    case 'adjust': Object.assign(state, data); active ? refresh() : activate(); break
+    case 'drag': {
+      const p = screen.getCursorScreenPoint()
+      drag = data ? {x: state.x - p.x, y: state.y - p.y} : null
+      break
+    }
+    case 'wheel':
+      if (data.rotate) state.angle = Math.min(180, Math.max(-180, state.angle - data.delta * 5))
+      else state.size = Math.min(960, Math.max(64, state.size - data.delta * 12))
+      send(library, 'adjust', {size: state.size, angle: state.angle})
+      refresh()
+      break
+    case 'auto': auto = Boolean(data); break
+    case 'keep-visible': hideFromCapture = canHide && Boolean(data); break
+    case 'designer': {
+      // the designer needs room: grow the window leftwards (keeping its right edge), and put it back afterwards
+      const b = library.getBounds(), wa = screen.getDisplayMatching(b).workArea
+      if (data) {
+        library.__before ||= b
+        const w = Math.min(900, wa.width), h = Math.min(580, wa.height)
+        library.setMinimumSize(640, 380)
+        library.setBounds({x: Math.max(wa.x, b.x + b.width - w), y: Math.min(b.y, wa.y + wa.height - h), width: w, height: h})
+      } else if (library.__before) { library.setBounds(library.__before); library.__before = null }
+      break
+    }
+    case 'hide': hideCutter(); break
+    case 'min': library.hide(); break                       // hide to the menu bar; the icon there brings it back
+    case 'quit': app.quit(); break
+    case 'reveal-app': { // select this app in Finder, so it can be dragged into (or added with +) the Screen Recording list
+      const bundle = path.resolve(process.execPath, '..', '..', '..')
+      shell.showItemInFolder(bundle.endsWith('.app') ? bundle : process.execPath)
+      break
+    }
+    case 'relaunch': app.relaunch(); app.exit(0); break
+    case 'capture': stamp(); break
+    case 'permission-settings': if (process.platform === 'darwin') tryCapture().then(() => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')); break
+  }
+})
+
+ipcMain.handle('invoke', async (_, type, data) => {
+  switch (type) {
+    case 'permission': return process.platform === 'darwin' ? screenStatus() : 'managed'
+    case 'capture:info': return {canHide, keepVisible: hideFromCapture}
+    case 'permission:who': return process.env.DCC_VIA === 'Terminal' ? 'Terminal' : 'Desktop Cookie Cutter'
+    case 'permission:request': {
+      await screenAllowed()                                  // gets this app into the Screen Recording list
+      await new Promise(r => setTimeout(r, 600))             // let macOS show its own prompt first, if it is going to
+      if (screenStatus() !== 'granted') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
+      return screenStatus()
+    }
+    case 'history:list': {
+      fs.mkdirSync(history(), {recursive: true})
+      return fs.readdirSync(history()).filter(f => f.endsWith('.json')).flatMap(f => {
+        try {
+          const meta = JSON.parse(fs.readFileSync(path.join(history(), f), 'utf8'))
+          const image = nativeImage.createFromPath(path.join(history(), meta.file))
+          if (image.isEmpty()) return []
+          return [{...meta, thumbnail: image.resize({width: 160}).toDataURL()}]
+        } catch { return [] }
+      }).sort((a, b) => b.created - a.created)
+    }
+    case 'history:delete':
+      for (const ext of ['.json', '.png']) try { fs.unlinkSync(path.join(history(), path.basename(String(data)) + ext)) } catch {}
+      return true
+    case 'history:clear': fs.rmSync(history(), {recursive: true, force: true}); return true
+    case 'history:export': {
+      const id = path.basename(String(data)), file = path.join(history(), id + '.png')
+      const r = await dialog.showSaveDialog(library, {title: 'Save PNG', defaultPath: path.join(app.getPath('pictures'), id + '.png'), filters: [{name: 'PNG', extensions: ['png']}]})
+      if (!r.canceled && r.filePath) fs.copyFileSync(file, r.filePath)
+      return !r.canceled
+    }
+  }
+})
+
+app.whenReady().then(() => {
+  createOverlay()
+  createLibrary()
+  createTray()
+  if (process.platform === 'darwin' && screenStatus() !== 'granted') setTimeout(tryCapture, 1500)   // first launch: macOS shows its own permission prompt right away
+  if (process.platform === 'darwin') try { app.dock.setIcon(path.join(__dirname, 'icon.png')) } catch {}
+  setInterval(pointer, 16)
+  const relayout = () => { if (active) refresh() }
+  screen.on('display-removed', relayout); screen.on('display-metrics-changed', relayout)
+  if (!globalShortcut.register(shortcut, stamp)) dialog.showMessageBox({message: 'The capture shortcut is already in use. Use the Capture button instead.'})
+})
+app.on('will-quit', () => globalShortcut.unregisterAll())
+
+// --- live editing -----------------------------------------------------------------------------------------
+// When run from source (npm start / start.command) the app watches its own files: change a window's code or
+// styles and that window reloads, change the main-process code and the whole app restarts. Nothing to press.
+if (!app.isPackaged) {
+  const libraryFiles = new Set(['index.html', 'app.js', 'app.css', 'designer.js', 'trace.js', 'shapes.js'])
+  const overlayFiles = new Set(['overlay.html', 'overlay.js', 'scene.js', 'stamp.js'])
+  const restartFiles = new Set(['main.js', 'capture.js', 'preload.js', 'package.json'])
+  let pending = new Set(), timer
+  const apply = () => {
+    if (busy) { timer = setTimeout(apply, 500); return }      // never reload in the middle of a capture
+    const changed = pending; pending = new Set()
+    if ([...changed].some(n => restartFiles.has(n))) { app.relaunch(); app.exit(0); return }
+    if ([...changed].some(n => libraryFiles.has(n) || n === 'metal.js') && library && !library.isDestroyed()) library.webContents.reloadIgnoringCache()
+    if ([...changed].some(n => overlayFiles.has(n) || n === 'metal.js') && overlay && !overlay.isDestroyed()) { ready = false; overlay.webContents.reloadIgnoringCache() }
+  }
+  app.whenReady().then(() => {
+    try {
+      fs.watch(__dirname, {recursive: true}, (_, file) => {
+        if (!file || file.includes("node_modules") || file.includes(".app/") || file.startsWith(".")) return
+        const name = path.basename(file)
+        if (!libraryFiles.has(name) && !overlayFiles.has(name) && !restartFiles.has(name) && name !== 'metal.js') return
+        pending.add(name)
+        clearTimeout(timer)
+        timer = setTimeout(apply, 250)
+      })
+    } catch { /* watching is a convenience only */ }
+  })
+}
+app.on('window-all-closed', () => app.quit())
+app.on('activate', () => { if (library && !library.isDestroyed()) library.show() })
