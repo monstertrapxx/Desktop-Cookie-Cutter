@@ -18,12 +18,17 @@ function position() {
 }
 // The window can report its position a moment after it was moved or shown (the first time most of all). Watch it, and slide the canvases
 // again the moment it changes, so the cutter never sits off centre while the window settles.
-let seenAt = [screenX, screenY]
-const watchWindow = () => {
+let seenAt = [screenX, screenY], watchUntil = 0, watching = false
+const watchWindow = now => {
   if (screenX !== seenAt[0] || screenY !== seenAt[1]) { seenAt = [screenX, screenY]; position() }
-  requestAnimationFrame(watchWindow)
+  if (now < watchUntil) requestAnimationFrame(watchWindow); else watching = false
 }
-requestAnimationFrame(watchWindow)
+// only needed while the window is settling (just shown, moved or changed display), so it stops by itself and the page is idle the rest of the time
+function watch(ms = 2500) {
+  watchUntil = performance.now() + ms
+  if (!watching) { watching = true; requestAnimationFrame(watchWindow) }
+}
+watch()
 function layout(width = innerWidth) {
   for (const id of ['stage', 'cutter']) { const c = document.getElementById(id); c.style.width = c.style.height = width + 'px' }
   position()
@@ -93,15 +98,26 @@ async function letGo({saved}) {
   desktop.send('done')
 }
 
+// Size and rotation changes can arrive faster than the screen redraws: only the newest one is drawn, once per frame.
+let pending = null
+function applyModel() {
+  const data = pending; pending = null
+  if (!data) return
+  if (data.points) model = {...model, points: data.points}
+  model = {...model, size: data.size, angle: data.angle, width: data.width, cx: data.cx, cy: data.cy}
+  scene.setModel(model)
+  layout(data.width || innerWidth)
+}
 desktop.listen(async (type, data) => {
+  if (type !== 'model' && pending) applyModel()
   if (type === 'model') {
-    if (data.points) model = {...model, points: data.points}
-    model = {...model, size: data.size, angle: data.angle, width: data.width, cx: data.cx, cy: data.cy}
-    scene.setModel(model)
-    layout(data.width || innerWidth)
+    const first = !pending
+    pending = {...data, points: data.points || pending?.points || null}
+    watch()
+    if (first) requestAnimationFrame(applyModel)
   }
   if (type === 'move') { model = {...model, cx: data.cx, cy: data.cy}; position() }
-  if (type === 'press') pressIn()
+  if (type === 'press') { watch(); pressIn() }
   if (type === 'wind') {
     held = true
     await play(reduced() ? 1 : WIND, wind)

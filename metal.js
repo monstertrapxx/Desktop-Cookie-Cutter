@@ -145,11 +145,11 @@ export function createView(canvas, {preserve = false} = {}) {
     return {scale: s, up: d * (s - 1)}
   }
 
-  function draw({pixels, span, angle = 0, lift = 0, alpha = 1, piece = null}) {
+  function draw({pixels, span, angle = 0, lift = 0, alpha = 1, piece = null, tilt = VIEW.tilt}) {
     if (!current) return
     // The camera's distance is fixed, so the cutter always has the same perspective whatever size the window happens to be;
     // a bigger or smaller window just shows more or less of the same picture.
-    const D = distance(SPAN.overlay), d = D * Math.tan(VIEW.tilt * rad)
+    const D = distance(SPAN.overlay), d = D * Math.tan(tilt * rad)
     camera.fov = 2 * Math.atan(span / (2 * D)) / rad
     if (sized !== pixels) { renderer.setPixelRatio(1); renderer.setSize(pixels, pixels, false); sized = pixels }
     camera.position.set(0, -d, D)
@@ -204,9 +204,9 @@ export function createView(canvas, {preserve = false} = {}) {
 
 // One shared offscreen view for the library thumbnails.
 let shared
-export function preview(points, pixels = 260) {
+export function preview(points, pixels = 260, tilt = VIEW.tilt) {
   shared ||= createView(document.createElement('canvas'), {preserve: true})
   shared.setShape(points)
-  shared.draw({pixels, span: SPAN.preview})
+  shared.draw({pixels, span: SPAN.preview, tilt})
   return shared.canvas.toDataURL('image/png')
 }

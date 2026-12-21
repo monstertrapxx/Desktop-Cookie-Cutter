@@ -43,7 +43,28 @@ const thumbs = new Map()
 
 const items = () => [...collection, ...lib.custom]
 const current = () => items().find(x => x.id === selectedId) || items()[0]
-const thumb = item => { if (!thumbs.has(item.id)) thumbs.set(item.id, preview(item.points, 280)); return thumbs.get(item.id) }
+// Each library picture has a few frames between the angled view and the straight-on view. The selected cutter, and the one under
+// the mouse, tilt up to face you; the rest rest at an angle. Frames are drawn the first time they are needed.
+const TILTS = [28, 21, 14, 7, 0]
+const FACE = TILTS.length - 1
+const frame = (item, k) => { const key = item.id + ':' + k; if (!thumbs.has(key)) thumbs.set(key, preview(item.points, 240, TILTS[k])); return thumbs.get(key) }
+const thumb = item => frame(item, 0)
+const wantFace = card => card._hover || card.dataset.id === selectedId
+function tiltCard(card) {
+  const target = wantFace(card) ? FACE : 0
+  card._target = target
+  if (card._timer || card._k === target) return
+  card._timer = setInterval(() => {
+    if (card._k === card._target) { clearInterval(card._timer); card._timer = 0; return }
+    card._k += Math.sign(card._target - card._k)
+    card._img.src = frame(card._item, card._k)
+  }, 40)
+}
+// Pictures of the cutters are drawn only when their card is about to be seen, so a big library opens at once.
+const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); const c = e.target._card; if (c) e.target.src = frame(c._item, c._k) }
+}, {root: null, rootMargin: '600px'}) : null
+function lazyThumb(card, img) { card._img = img; img._card = card; if (!seen || thumbs.has(card._item.id + ':' + card._k)) { img.src = frame(card._item, card._k); return } seen.observe(img) }
 const payload = item => ({name: item.name, points: item.points})
 
 function status(text, error = false) {
@@ -133,7 +154,11 @@ function cutterCard(item) {
   card.className = 'shape-card' + (item.id === selectedId ? ' selected' : '') + (cutterOn && item.id === selectedId ? ' equipped' : '')
   card.dataset.id = item.id
   card.innerHTML = '<span class="model-slot"><img alt="" draggable="false"></span><span class="shape-name"></span><button class="favorite-toggle"></button>'
-  card.querySelector('img').src = thumb(item)
+  card._item = item
+  card._k = item.id === selectedId ? FACE : 0
+  lazyThumb(card, card.querySelector('img'))
+  card.addEventListener('mouseenter', () => { card._hover = true; tiltCard(card) })
+  card.addEventListener('mouseleave', () => { card._hover = false; tiltCard(card) })
   card.querySelector('.shape-name').textContent = item.name
   const star = card.querySelector('.favorite-toggle')
   star.classList.toggle('active', fav)
@@ -151,6 +176,20 @@ function cutterCard(item) {
     dragSource(card, 'cutter', item.id)
     dropTarget(card, d => d.type === 'cutter' && d.id !== item.id, d => arrange(() => org.place(lib, d.id, {folder: org.folderOf(lib, item.id)?.id ?? null, before: item.id})))
   }
+  return card
+}
+
+const STOCK = {id: 'stock', name: 'Stock', builtin: true}
+const folderById = id => id === STOCK.id ? STOCK : lib.folders.find(f => f.id === id)
+function stockCard() {
+  const card = document.createElement('div')
+  card.className = 'shape-card folder-card'
+  card.dataset.folder = STOCK.id
+  card.innerHTML = '<span class="model-slot"><span class="folder-art"></span></span><span class="shape-name"></span><span class="folder-n"></span>'
+  card.querySelector('.shape-name').textContent = STOCK.name
+  card.querySelector('.folder-n').textContent = collection.length + ' items'
+  card.title = 'Open this folder'
+  card.addEventListener('click', () => openFolder(STOCK.id))
   return card
 }
 
@@ -190,27 +229,26 @@ function newFolder(withCutter = null) {
 
 function renderGallery() {
   const searching = query.trim().length > 0
-  const open = !searching && openFolderId ? lib.folders.find(f => f.id === openFolderId) : null
-  if (openFolderId && !lib.folders.some(f => f.id === openFolderId)) openFolderId = null
+  const open = !searching && openFolderId ? folderById(openFolderId) : null
+  if (openFolderId && !folderById(openFolderId)) openFolderId = null
   $('folderBar').hidden = !open
   $('categories').hidden = Boolean(open)
   $('newFolderButton').hidden = Boolean(open)
-  $('folderRename').hidden = !open; $('folderShare').hidden = !open
+  $('folderRename').hidden = !open || Boolean(open.builtin); $('folderShare').hidden = !open || Boolean(open.builtin)
   if (open) $('folderTitle').textContent = open.name
   const viewport = $('galleryViewport'), keep = viewport.scrollLeft, track = $('galleryTrack')
   track.replaceChildren()
-  const mineHere = !searching && (open || category === 'All' || category === 'Custom')
+  const mineHere = !searching && ((open && !open.builtin) || (!open && (category === 'All' || category === 'Custom')))
   if (mineHere) track.append(newCard('＋', 'New cutter', 'Create a cutter from an image', () => $('importFile').click()))
+  if (!open && !searching && category === 'All') track.append(stockCard())
   if (!open && mineHere) for (const f of lib.folders) track.append(folderCard(f))
   let list
   if (searching) { const q = query.trim().toLowerCase(); list = items().filter(c => (c.name || '').toLowerCase().includes(q)) }
-  else if (open) list = org.inside(lib, open)
-  else if (category === 'Basic') list = collection
-  else if (category === 'Custom') list = org.loose(lib)
-  else list = [...collection, ...org.loose(lib)]
+  else if (open) list = open.builtin ? collection : org.inside(lib, open)
+  else list = org.loose(lib)
   for (const item of list) track.append(cutterCard(item))
   if (!list.length && (open || searching)) { const hint = document.createElement('div'); hint.className = 'empty-state'; hint.textContent = searching ? 'No matches.' : 'This folder is empty. Drag cutters here.'; track.append(hint) }
-  $('shapeCount').textContent = searching || open ? list.length : category === 'Basic' ? collection.length : category === 'Custom' ? lib.custom.length : items().length
+  $('shapeCount').textContent = searching || open ? list.length : category === 'Custom' ? lib.custom.length : items().length
   viewport.scrollLeft = keep
 }
 
@@ -314,7 +352,7 @@ function select(id) {
   write('selected', id)
   const item = current()
   $('selectedName').textContent = item.name
-  document.querySelectorAll('.shape-card').forEach(x => x.classList.toggle('selected', x.dataset.id === id))
+  document.querySelectorAll('.shape-card').forEach(x => { x.classList.toggle('selected', x.dataset.id === id); if (x._item) tiltCard(x) })
   markEquipped()
   api.send('select', payload(item))
 }

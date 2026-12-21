@@ -95,6 +95,7 @@ function follow() {
 
 function refresh(full = false) {
   if (!active || !ready) return
+  lastLook = ''
   const moved = place()
   send(overlay, 'model', {size: state.size, angle: state.angle, width: box, cx: state.x, cy: state.y, instant: hideFromCapture, points: full ? state.item.points : null})
   // a window that has just been moved to another display reports its new position a moment later
@@ -134,9 +135,15 @@ function hideCutter() {
 }
 
 // Only the metal rim takes the mouse; everything else on the cutter window lets clicks fall through.
+let lastLook = ''
 function pointer() {
   if (!active || busy || !ready) return
   const p = screen.getCursorScreenPoint()
+  if (!drag) {                                    // nothing moved since the last look: nothing to work out
+    const look = p.x + ',' + p.y + ',' + state.x + ',' + state.y + ',' + state.size + ',' + state.angle
+    if (look === lastLook) return
+    lastLook = look
+  }
   if (drag) {
     if (state.x !== p.x + drag.x || state.y !== p.y + drag.y) { state.x = p.x + drag.x; state.y = p.y + drag.y; follow() }
     return
@@ -462,7 +469,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin' && screenStatus() !== 'granted') setTimeout(tryCapture, 1500)   // first launch: macOS shows its own permission prompt right away
   if (process.platform === 'darwin') try { app.dock.setIcon(path.join(__dirname, 'icon.png')) } catch {}
   dbg('start', PKG.version, __dirname)
-  setInterval(pointer, 16)
+  setInterval(pointer, 8)
   setTimeout(() => { if (UPDATE_REPO) upd.check({quiet: true}) }, 5000)
   setTimeout(() => { try { global.__DCC_OVERLAY?.good() } catch {} }, 20000)     // a program update that stayed up this long is kept
   const relayout = () => { if (active) refresh() }

@@ -2,6 +2,9 @@ Desktop Cookie Cutter 2.2.2
 
 - Screen recording: if macOS shows the switch as on but the app still cannot capture (this happens after reinstalling), press "Reset permission" in the top bar.
 - Folders now work like Cursor Rig: a small "+ Folder" button and a search box in the top bar, folders shown as regular tiles with an item count, and a Back / folder name path when a folder is open. The large "New folder" card is gone.
+- The four stock cutters now live in a Stock folder, with a new Gingerbread Man cutter (the app logo).
+- Library pictures: the selected cutter, and any cutter you hover over, tilt up to face you with a short animation. The rest stay angled.
+- Less lag: the cutter window now redraws once per frame at most, idles when nothing is moving, and cutter pictures load only when you scroll to them.
 - Interface text and tooltips reworded to be plain and functional.
 - New gingerbread man logo everywhere: app icon, menu bar icon and the header.
 - Settings now fits the window without scrolling.
