@@ -63,6 +63,8 @@
       <div class="setting-row" id="keepVisibleRow"><span>Keep the cutter in place while capturing <small>(turn off if the cut-out shows part of the cutter)</small></span><button class="toggle" id="keepVisible" aria-pressed="true" aria-label="Keep the cutter in place while capturing"></button></div>
       <div class="setting-row"><span>Desktop cutter <span class="state-pill" id="cutterState"><i></i><span>Hidden</span></span></span><button class="text-button" id="hideCutter">Unequip cutter</button></div>
       <div class="setting-row" id="permissionRow"><span>Screen recording permission</span><span id="permissionStatus">Not checked</span></div>
+      <div class="setting-row" id="updateRow"><span>Updates <small id="updateStatus">Not checked yet</small></span><span class="row-actions"><button class="text-button" id="checkUpdate">Check for updates</button><button class="text-button strong" id="applyUpdate" hidden>Update and restart</button></span></div>
+      <pre class="update-notes" id="updateNotes" hidden></pre>
       <p class="permission-help" id="macPermissionHelp">The first time, Desktop Cookie Cutter asks to see your screen so it can cut things out. Press <b>Allow screen capture</b> in the bar at the top of the window and switch it on in the list that opens. Nothing is recorded or sent anywhere: captures only happen when you press Capture, and only the cut-out piece is saved.</p>
       <button class="text-button" id="openPermissionSettings">Open Screen Recording Settings</button>
     </section>

@@ -387,3 +387,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--strong); ou
 .stepper, .unit, .control-group > label, .text-button { flex: none; }
 .capture-button { flex: none; }
 .unit.wide { min-width: 38px; }
+
+.row-actions { display: flex; flex: none; gap: 8px; align-items: center; }
+.update-notes { max-height: 120px; margin: 0 0 8px; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--text-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+#settingsButton.has-update { position: relative; }
+#settingsButton.has-update::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; }

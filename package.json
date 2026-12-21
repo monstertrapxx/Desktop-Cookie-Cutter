@@ -1,20 +1,30 @@
 {
-  "name": "cookiecutter",
-  "version": "2.0.0",
+  "name": "desktop-cookie-cutter",
+  "version": "2.1.0",
   "description": "Shaped desktop screenshots with transparent PNG export",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test.js"
+    "test": "node --test test.js",
+    "make-keys": "node scripts/make-keys.js",
+    "make-update": "node scripts/make-update-zip.js",
+    "release": "node scripts/release.js"
   },
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
+    "fflate": "^0.8.4",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "electron": "^39.8.10"
   },
-  "productName": "Desktop Cookie Cutter"
+  "productName": "Desktop Cookie Cutter",
+  "cookieCutter": {
+    "updateRepo": "monstertrapxx/Desktop-Cookie-Cutter",
+    "updateKey": "MCowBQYDK2VwAyEAn4/kfj+osvRdNxaVKRbSvUX+KySKT2H/xB47q+IdYoQ=",
+    "minElectron": 39,
+    "credit": "MONSTERTRAP"
+  }
 }

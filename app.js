@@ -330,6 +330,23 @@ $('settingsButton').onclick = () => {
 document.querySelectorAll('#theme button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)))
 $('keepVisible').onclick = () => setKeepVisible($('keepVisible').getAttribute('aria-pressed') !== 'true')
 $('autoSave').onclick = () => setAuto($('autoSave').getAttribute('aria-pressed') !== 'true')
+// --- updates ---
+const updateLabel = u => ({
+  unconfigured: 'Updates are not set up for this copy', idle: 'Not checked yet', checking: 'Checking…', uptodate: 'You have the newest version (' + u.current + ')',
+  available: 'Version ' + u.latest + ' is ready (you have ' + u.current + ')', downloading: 'Downloading… ' + Math.round((u.progress || 0) * 100) + '%',
+  installing: 'Installing…', ready: 'Installed. Restarting…', error: u.error || 'Could not check'
+}[u.status] || u.status)
+function showUpdate(u) {
+  $('updateStatus').textContent = updateLabel(u) + (u.status === 'available' && u.error ? ' · ' + u.error : '')
+  const busy = ['checking', 'downloading', 'installing', 'ready'].includes(u.status)
+  $('checkUpdate').disabled = busy; $('applyUpdate').hidden = u.status !== 'available'
+  $('updateNotes').hidden = !(u.status === 'available' && u.notes); $('updateNotes').textContent = u.notes || ''
+  $('settingsButton').classList.toggle('has-update', u.status === 'available')
+  $('updateRow').hidden = u.status === 'unconfigured'
+}
+$('checkUpdate').onclick = async () => showUpdate(await api.invoke('update:check'))
+$('applyUpdate').onclick = async () => showUpdate(await api.invoke('update:apply'))
+api.invoke('update:state').then(showUpdate)
 $('hideCutter').onclick = () => api.send('hide')
 $('unequipButton').onclick = () => api.send('hide')
 $('openPermissionSettings').onclick = async () => { permissionStep = 'waiting'; renderBanner(); await api.invoke('permission:request'); watchPermission() }
@@ -345,6 +362,7 @@ api.listen((type, data) => {
   if (type === 'cutter') showCutterState(data)
   if (type === 'saved') { status('Saved ' + data.name); renderHistory() }
   if (type === 'error') status(data, true)
+  if (type === 'update:state') showUpdate(data)
   if (type === 'permission-needed') { permissionStep = 'idle'; permission = 'denied'; renderBanner(); status('Allow screen capture first (bar at the top)', true) }
 })
 

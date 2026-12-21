@@ -1,0 +1,6 @@
+Desktop Cookie Cutter 2.1.0
+
+- New logo and app icon.
+- Starter shapes are now just Circle, Square, Star and Heart; make your own with + New cutter.
+- Steadier cutters: no flashing while you resize, and the cut-out lines up with the cutter.
+- Updates now install from inside the app (Settings > Updates > Check for updates).

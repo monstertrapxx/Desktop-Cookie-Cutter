@@ -25,6 +25,40 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 // keep saved cutters, favourites and recent captures from earlier builds that were called just "Cookie Cutter"
 app.setPath('userData', path.join(app.getPath('appData'), 'Cookie Cutter'))
 const history = () => path.join(app.getPath('userData'), 'history')
+
+// ---- program updates for installed copies (Mac app / Windows exe)
+// The installed files are never edited (that would break the app's signature on macOS and needs admin rights on Windows). A downloaded update,
+// once its signature has checked out (updater.js), is unpacked into a "program" folder in the user's own data folder and this file hands over to
+// the copy in there on the next start. If that version cannot start twice in a row it is dropped and the installed version runs again.
+if (!global.__DCC_BUNDLED_DIR) {
+  let ov = null
+  try {
+    if (!process.env.DCC_NO_OVERLAY && app.isPackaged && /\.asar/i.test(__dirname)) {
+      const base = path.join(app.getPath('userData'), 'program'), curFile = path.join(base, 'current.json')
+      const {cmpVer} = require('./updater')
+      const cur = JSON.parse(fs.readFileSync(curFile, 'utf8'))
+      const dir = path.join(base, String(cur.version))
+      if (cur.version && !cur.bad && cmpVer(cur.version, require('./package.json').version) > 0 && fs.existsSync(path.join(dir, 'main.js'))) {
+        const opkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+        const need = parseInt(opkg.cookieCutter && opkg.cookieCutter.minElectron, 10) || 0
+        if (opkg.version === cur.version && parseInt(process.versions.electron, 10) >= need) {
+          if ((cur.tries || 0) >= 2) { try { fs.writeFileSync(curFile, JSON.stringify({...cur, bad: true})) } catch {} }
+          else {
+            fs.writeFileSync(curFile, JSON.stringify({...cur, tries: (cur.tries || 0) + 1}))
+            ov = {dir, version: cur.version, good: () => { try { fs.writeFileSync(curFile, JSON.stringify({...cur, tries: 0})) } catch {} }}
+          }
+        }
+      }
+    }
+  } catch {}
+  if (ov) {
+    global.__DCC_BUNDLED_DIR = __dirname; global.__DCC_OVERLAY = ov
+    process.env.NODE_PATH = [path.join(__dirname, 'node_modules'), process.env.NODE_PATH || ''].filter(Boolean).join(path.delimiter)
+    require('module')._initPaths()
+    require(path.join(ov.dir, 'main.js'))
+    return
+  }
+}
 const shortcut = 'CommandOrControl+Shift+7'
 // Windows, and macOS up to 14, honour "leave this window out of screen captures". Newer macOS ignores it, so there
 // the cutter has to blink out for the instant of the capture instead.
@@ -105,6 +139,18 @@ function pointer() {
   const over = p.x >= left - r && p.x <= right + r && p.y >= top - r - lean && p.y <= bottom + r && (near(p.y) || near(p.y + lean * .5) || near(p.y + lean))
   if (over !== interactive) { interactive = over; overlay.setIgnoreMouseEvents(!over) }
 }
+
+// --- updates: Settings > Updates. Looks at the newest GitHub release, installs its signed update file, restarts ---------------------
+const PKG = (() => { try { return require('./package.json') } catch { return {} } })()
+const UPDATE_REPO = (() => { const r = String((PKG.cookieCutter && PKG.cookieCutter.updateRepo) || '').trim(); return /^[\w.-]+\/[\w.-]+$/.test(r) ? r : '' })()
+const upd = require('./updater').create({
+  appDir: __dirname, currentVersion: PKG.version || app.getVersion(), repo: UPDATE_REPO,
+  publicKey: String((PKG.cookieCutter && PKG.cookieCutter.updateKey) || ''), overlayDir: path.join(app.getPath('userData'), 'program'),
+  packaged: app.isPackaged && /\.asar/i.test(__dirname), log: (...a) => dbg(...a),
+  openExternal: u => { if (/^https:\/\//i.test(u)) shell.openExternal(u) },
+  relaunch: () => { app.relaunch(); app.exit(0) }
+})
+upd.onChange(st => send(library, 'update:state', st))
 
 // --- the cut ---------------------------------------------------------------------------------------------
 
@@ -240,7 +286,7 @@ function createLibrary() {
     webPreferences: {preload: path.join(__dirname, 'preload.js'), sandbox: true}
   })
   library.setAlwaysOnTop(true, 'floating')
-  library.loadFile('index.html')
+  library.loadFile(path.join(__dirname, 'index.html'))
   library.once('ready-to-show', () => library.show())
   library.on('closed', () => app.quit())
 }
@@ -254,7 +300,7 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, 'screen-saver')
   overlay.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true})
   overlay.setIgnoreMouseEvents(true)
-  overlay.loadFile('overlay.html')
+  overlay.loadFile(path.join(__dirname, 'overlay.html'))
 }
 
 ipcMain.on('action', (event, type, data) => {
@@ -312,6 +358,13 @@ ipcMain.on('action', (event, type, data) => {
 ipcMain.handle('invoke', async (_, type, data) => {
   switch (type) {
     case 'permission': return process.platform === 'darwin' ? screenStatus() : 'managed'
+    case 'update:state': return upd.getState()
+    case 'update:check': return upd.check()
+    case 'update:apply': {
+      if (!app.isPackaged) { const st = upd.getState(); if (st.url) shell.openExternal(st.url); return st }     // running from the source folder: never overwrite your own code
+      const st = await upd.apply(); if (st.status === 'ready') setTimeout(() => upd.restart(), 1500); return st }
+    case 'update:open': { const u = String(data || ''); if (/^https:\/\/github\.com\//i.test(u)) shell.openExternal(u); return true }
+    case 'about': return {name: PKG.productName || 'Desktop Cookie Cutter', version: PKG.version || app.getVersion(), repo: UPDATE_REPO}
     case 'capture:info': return {canHide, keepVisible: hideFromCapture}
     case 'permission:who': return process.env.DCC_VIA === 'Terminal' ? 'Terminal' : 'Desktop Cookie Cutter'
     case 'permission:request': {
@@ -350,7 +403,10 @@ app.whenReady().then(() => {
   createTray()
   if (process.platform === 'darwin' && screenStatus() !== 'granted') setTimeout(tryCapture, 1500)   // first launch: macOS shows its own permission prompt right away
   if (process.platform === 'darwin') try { app.dock.setIcon(path.join(__dirname, 'icon.png')) } catch {}
+  dbg('start', PKG.version, __dirname)
   setInterval(pointer, 16)
+  setTimeout(() => { if (UPDATE_REPO) upd.check({quiet: true}) }, 5000)
+  setTimeout(() => { try { global.__DCC_OVERLAY?.good() } catch {} }, 20000)     // a program update that stayed up this long is kept
   const relayout = () => { if (active) refresh() }
   screen.on('display-removed', relayout); screen.on('display-metrics-changed', relayout)
   if (!globalShortcut.register(shortcut, stamp)) dialog.showMessageBox({message: 'The capture shortcut is already in use. Use the Capture button instead.'})
