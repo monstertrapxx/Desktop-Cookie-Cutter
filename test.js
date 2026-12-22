@@ -183,12 +183,12 @@ test('a .cutter file from somewhere else is checked, not trusted', async () => {
   assert.equal(parse(JSON.stringify({...good, name: '<b>' + 'x'.repeat(80) + '</b>'})).name.includes('<'), false)
   assert.equal(parse(JSON.stringify({...good, cutters: [{...good.cutters[0], key: '../../etc'}]})).cutters[0].key.includes('/'), false)
 })
-test('renaming keeps names unique and never empty; folders arrange, merge and tidy', async () => {
+test('cutters may share a name and are never nameless; folders stay unique; folders arrange, merge and tidy', async () => {
   const o = await esm('./organize.js')
   const lib = {fixed: [{id: 'heart', name: 'Heart'}], custom: ['A', 'B', 'C', 'D'].map((n, i) => ({id: 'c' + i, key: 'k' + i, name: n, points: []})), folders: []}
-  assert.equal(o.renameCutter(lib, 'c0', '  Heart '), 'Heart 2')
-  assert.equal(o.renameCutter(lib, 'c0', ''), 'Heart 2')
-  assert.equal(o.renameCutter(lib, 'c0', 'heart 2'), 'heart 2')           // renaming to what it already is (any case) is not a clash
+  assert.equal(o.renameCutter(lib, 'c0', '  Heart '), 'Heart')           // the same name as another cutter is allowed
+  assert.equal(o.renameCutter(lib, 'c0', ''), 'Heart')
+  assert.equal(o.renameCutter(lib, 'c1', 'Heart'), 'Heart')
   assert.equal(o.renameCutter(lib, 'c1', 'x'.repeat(60)).length, 28)
   const f = o.addFolder(lib, 'Pets'), g = o.addFolder(lib, 'pets')
   assert.equal(g.name, 'pets 2')
@@ -211,7 +211,7 @@ test('importing the same pack twice adds it once, and fills an existing folder o
   const more = {name: 'P2', cutters: [], folders: [{name: 'ZOO', cutters: [{key: 'k4', name: 'Cat', points: []}]}]}
   assert.deepEqual(o.merge(lib, more, make), {added: 1, had: 0, folders: 0})
   assert.equal(lib.folders.length, 1); assert.equal(lib.folders[0].ids.length, 3)
-  assert.ok(new Set(lib.custom.map(c => c.name)).size === lib.custom.length, 'names stay unique ("Cat", "Cat 2")')
+  assert.equal(new Set(lib.custom.map(c => c.id)).size, lib.custom.length, 'every cutter keeps its own id')
 })
 
 // An update installed by a copy that is itself running from the program folder (a downloaded update) must become a new

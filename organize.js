@@ -17,14 +17,13 @@ export function unique(names, want, selfName = '') {
   while (taken.has(name.toLowerCase())) { const tail = ' ' + n++; name = want.slice(0, LIMIT - tail.length).trim() + tail }
   return name
 }
-const cutterNames = lib => [...lib.fixed, ...lib.custom].map(c => c.name)
 
 export function renameCutter(lib, id, want) {
   const c = lib.custom.find(x => x.id === id)
   if (!c) return null
   const text = String(want ?? '').replace(/\s+/g, ' ').trim().slice(0, LIMIT)
   if (!text) return c.name
-  c.name = unique(cutterNames(lib), text, c.name)
+  c.name = text                                   // cutters may share a name: they are told apart by id, not by name
   return c.name
 }
 export function renameFolder(lib, id, want) {
@@ -89,7 +88,7 @@ export function merge(lib, parsed, make) {
   const add = c => {
     if (keys.has(c.key)) { had++; return null }
     keys.add(c.key)
-    const item = make({...c, name: unique(cutterNames(lib), c.name)})
+    const item = make({...c, name: c.name})
     item.id = makeId()
     lib.custom.push(item)
     added++

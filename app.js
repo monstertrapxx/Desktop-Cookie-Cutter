@@ -489,7 +489,7 @@ async function startDesigner(file) {
       shown: on => api.send('designer', on),
       choose: () => $('importFile').click(),
       add: ({name, points}) => {
-        const item = {id: org.makeId(), key: files.makeKey(), name: org.unique(items().map(i => i.name), files.cleanName(name)), category: 'Custom', points}
+        const item = {id: org.makeId(), key: files.makeKey(), name: files.cleanName(name), category: 'Custom', points}
         const into = openFolderId && lib.folders.some(f => f.id === openFolderId) ? openFolderId : null
         if (!commit(() => { lib.custom.push(item); if (into) org.place(lib, item.id, {folder: into}) }).ok) return
         designer.close()
