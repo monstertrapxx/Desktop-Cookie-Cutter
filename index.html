@@ -93,7 +93,8 @@
           <label class="d-field"><span>Detect shape by</span>
             <select id="dMode"><option value="auto">Auto</option><option value="alpha">Transparency</option><option value="background">Background colour</option><option value="dark">Dark shape</option><option value="light">Light shape</option></select>
             <em id="dModeUsed"></em></label>
-          <label class="d-field"><span>Sensitivity</span><input id="dSens" type="range" min="2" max="98" value="50" /></label>
+          <label class="d-field"><span>Sensitivity</span><input id="dSens" type="range" min="1" max="100" value="50" /></label>
+          <label class="d-field"><span>Edge</span><input id="dGrow" type="range" min="-20" max="40" value="0" title="Moves the cutting line outwards (right) or inwards (left), in pixels of the picture" /></label>
           <label class="d-field"><span>Smoothing</span><input id="dSmooth" type="range" min="0" max="100" value="25" /></label>
           <label class="d-check"><input type="checkbox" id="dLargest" checked /> Keep only the biggest piece</label>
           <p class="d-warn" id="dError" hidden></p>

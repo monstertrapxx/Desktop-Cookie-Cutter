@@ -1,6 +1,6 @@
 // The cutter designer: turns a picture into a cutter outline.
 // Load a PNG / JPG / WebP / GIF / SVG, pick how the shape is found, tidy it with the brush, add it to the library.
-import {trace} from './trace.js'
+import {trace, grow} from './trace.js'
 import {preview} from './metal.js'
 
 const N = 512, PAD = 24
@@ -18,7 +18,7 @@ const work = document.createElement('canvas'); work.width = work.height = N
 const wg = work.getContext('2d', {willReadFrequently: true})
 
 const opts = () => ({
-  mode: $('dMode').value, sens: +$('dSens').value / 100, smooth: +$('dSmooth').value / 100,
+  mode: $('dMode').value, sens: +$('dSens').value / 100, smooth: +$('dSmooth').value / 100, grow: +$('dGrow').value,
   largest: $('dLargest').checked, fill: true
 })
 
@@ -60,7 +60,7 @@ export async function open(file, cb) {
   wg.imageSmoothingQuality = 'high'
   wg.drawImage(image, rect.x, rect.y, rect.w, rect.h)
   edits = new Uint8Array(N * N)
-  $('dMode').value = 'auto'; $('dSens').value = 50; $('dSmooth').value = 25
+  $('dMode').value = 'auto'; $('dSens').value = 50; $('dSmooth').value = 25; $('dGrow').value = 0
   $('dLargest').checked = true
   $('designer').hidden = false
   callbacks.shown?.(true)
@@ -98,7 +98,7 @@ function detect() {
       }
     bg = acc.map(v => v / n)
   }
-  const tol = 6 + (1 - sens) * 110, lumLimit = 255 * sens, out = new Uint8Array(N * N)
+  const tol = 2 + (1 - sens) * 114, lumLimit = 255 * sens, out = new Uint8Array(N * N)
   for (let p = 0; p < N * N; p++) {
     const i = p * 4, a = px[i + 3] / 255
     const r = px[i], g = px[i + 1], b = px[i + 2]
@@ -112,10 +112,11 @@ function detect() {
   detected = out
 }
 
+
 function finalMask() {
   const m = new Uint8Array(N * N)
   for (let p = 0; p < N * N; p++) m[p] = edits[p] === 1 ? 1 : edits[p] === 2 ? 0 : detected[p]
-  return m
+  return grow(m, N, N, opts().grow)
 }
 
 function retrace() {
@@ -203,6 +204,7 @@ function add() {
 export function init() {
   for (const id of ['dMode', 'dSens', 'dLargest']) $(id).addEventListener('input', () => schedule(true))
   $('dSmooth').addEventListener('input', () => schedule(false))
+  $('dGrow').addEventListener('input', () => schedule(false))
   $('dTool').addEventListener('change', () => { $('dStage').dataset.tool = $('dTool').value })
   $('dFlip').onclick = flip
   $('dReset').onclick = () => { edits = new Uint8Array(N * N); schedule(false) }

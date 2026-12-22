@@ -1,5 +1,7 @@
-Desktop Cookie Cutter 2.2.18
+Desktop Cookie Cutter 2.2.19
 
+- Editor: Sensitivity now covers the full range (it can include every visible pixel), and a new Edge slider moves the cutting line outwards or inwards.
+- The Horse stock cutter is smoother.
 - Cutters can now share a name. Renaming, importing and saving a new cutter no longer add a number to the end.
 - Cutters look more metallic: higher-contrast reflections, sharper glints and a slightly tighter shine.
 - Added the Bunny cutter to the Stock folder, before Horse.

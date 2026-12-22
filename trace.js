@@ -51,6 +51,29 @@ export function cleanMask(mask, w, h, {fill = true, largest = true} = {}) {
   return out
 }
 
+// Moves the edge of a mask outwards (r > 0) or inwards (r < 0) by about r pixels, round rather than square.
+export function grow(mask, w, h, r) {
+  if (!r) return mask
+  const want = r > 0 ? 1 : 0, far = 1e9, d = new Float32Array(w * h)
+  for (let i = 0; i < d.length; i++) d[i] = (mask[i] ? 1 : 0) === want ? 0 : far
+  const D = 1, DD = Math.SQRT2
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {                      // forward pass
+    const i = y * w + x; let v = d[i]
+    if (x > 0) v = Math.min(v, d[i - 1] + D)
+    if (y > 0) { v = Math.min(v, d[i - w] + D); if (x > 0) v = Math.min(v, d[i - w - 1] + DD); if (x < w - 1) v = Math.min(v, d[i - w + 1] + DD) }
+    d[i] = v
+  }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {            // backward pass
+    const i = y * w + x; let v = d[i]
+    if (x < w - 1) v = Math.min(v, d[i + 1] + D)
+    if (y < h - 1) { v = Math.min(v, d[i + w] + D); if (x < w - 1) v = Math.min(v, d[i + w + 1] + DD); if (x > 0) v = Math.min(v, d[i + w - 1] + DD) }
+    d[i] = v
+  }
+  const out = new Uint8Array(w * h), reach = Math.abs(r)
+  for (let i = 0; i < out.length; i++) out[i] = want ? (d[i] <= reach ? 1 : 0) : (d[i] <= reach ? 0 : 1)
+  return out
+}
+
 // Walk the outer edge of the (single, hole-free) shape along pixel borders. Returns corner points, clockwise on screen.
 export function boundary(mask, w, h) {
   let sx = -1, sy = -1

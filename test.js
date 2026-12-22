@@ -245,3 +245,16 @@ test('updating from a downloaded update installs a new program version', async (
     assert.equal(JSON.parse(fs.readFileSync(path.join(running, 'package.json'), 'utf8')).version, '1.0.0')     // the running copy was not overwritten
   } finally { server.close(); fs.rmSync(root, {recursive: true, force: true}) }
 })
+
+test('the edge control moves a mask outwards and inwards', async () => {
+  const {grow} = await esm('./trace.js')
+  const w = 40, h = 40, mask = new Uint8Array(w * h)
+  for (let y = 15; y < 25; y++) for (let x = 15; x < 25; x++) mask[y * w + x] = 1
+  const box = m => { let x0 = w, x1 = -1, y0 = h, y1 = -1; m.forEach((v, i) => { if (v) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) } }); return [x0, x1, y0, y1] }
+  assert.equal(grow(mask, w, h, 0), mask)
+  assert.deepEqual(box(grow(mask, w, h, 3)), [12, 27, 12, 27])
+  assert.deepEqual(box(grow(mask, w, h, -3)), [18, 21, 18, 21])
+  const round = grow(mask, w, h, 4)
+  assert.equal(round[11 * w + 11], 0)                                  // a corner is rounded off, not squared
+  assert.equal(round[20 * w + 11], 1)
+})
