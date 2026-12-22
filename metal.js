@@ -72,7 +72,7 @@ function studio() {
   c.width = w; c.height = h
   const g = c.getContext('2d')
   const sky = g.createLinearGradient(0, 0, 0, h)
-  ;[[0, '#ffffff'], [.2, '#f8fbff'], [.4, '#d3dbe4'], [.5, '#aab4bf'], [.56, '#97a2ae'], [.66, '#9ea9b5'], [.8, '#aab4be'], [1, '#c3cbd4']]
+  ;[[0, '#ffffff'], [.2, '#f6f9ff'], [.36, '#c4ced9'], [.45, '#6a7480'], [.5, '#2a2f37'], [.56, '#454d58'], [.66, '#5d6671'], [.8, '#717b87'], [1, '#98a2ad']]
     .forEach(([s, col]) => sky.addColorStop(s, col))
   g.fillStyle = sky; g.fillRect(0, 0, w, h)
   // vertical strip lights around the room
@@ -84,7 +84,7 @@ function studio() {
   }
   // ground reflection: wedges of light and shade by azimuth, concentrated at the nadir
   const wedges = [[0, .06, .95], [.06, .09, .16], [.15, .07, .8], [.22, .1, .28], [.32, .06, 1], [.38, .1, .12], [.48, .08, .85], [.56, .09, .3], [.65, .07, .95], [.72, .1, .18], [.82, .08, .8], [.9, .1, .3]]
-  g.filter = 'blur(26px)'
+  g.filter = 'blur(11px)'
   for (const [x, wd, a] of wedges) {
     const gr = g.createLinearGradient(0, h * .66, 0, h)
     const rgb = a > .5 ? '255,255,255' : '10,12,16'
@@ -105,7 +105,7 @@ export function createView(canvas, {preserve = false} = {}) {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(VIEW.fov, 1, .05, 30)
   scene.environment = studio()
   scene.environmentIntensity = 1.2
-  const material = new T.MeshStandardMaterial({color: 0xf1f4f7, metalness: 1, roughness: .2, side: T.DoubleSide,
+  const material = new T.MeshStandardMaterial({color: 0xe6eaef, metalness: 1, roughness: .16, side: T.DoubleSide,
     clippingPlanes: [new T.Plane(new T.Vector3(0, 0, 1), 0)]})   // the screen: nothing of the cutter shows below z = 0
   const key = new T.DirectionalLight(0xffffff, 1.6); key.position.set(-1.5, 2.2, 3); scene.add(key)
   const rim = new T.DirectionalLight(0xcfe0ff, .9); rim.position.set(2, -1, 2); scene.add(rim)
